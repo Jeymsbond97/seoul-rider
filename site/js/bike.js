@@ -41,7 +41,7 @@ export function createBike(geo) {
 
     if (input.hop && !b.air) { b.vy = TUNE.hop; b.air = true; }
     let nx = b.x + Math.sin(b.heading) * b.v * dt, nz = b.z + Math.cos(b.heading) * b.v * dt;
-    const ok = (x, z) => Math.abs(geo.surface(x, z, b.y) - (b.air ? Math.max(b.y, geo.surface(b.x, b.z, b.y)) : b.y)) < 0.13 + Math.hypot(x - b.x, z - b.z) + (b.air ? 0.8 : 0);
+    const ok = (x, z) => Math.abs(geo.surface(x, z, b.y) - (b.air ? Math.max(b.y, geo.surface(b.x, b.z, b.y)) : b.y)) < 0.24 + Math.hypot(x - b.x, z - b.z) + (b.air ? 0.8 : 0);
     if (!ok(nx, nz)) {
       // slide along a wall or railing
       const h = Math.hypot(nx - b.x, nz - b.z), dir = Math.atan2(nx - b.x, nz - b.z);

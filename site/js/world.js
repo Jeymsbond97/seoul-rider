@@ -1,7 +1,7 @@
 // Draws the city from the map: ground, streams, streets, houses, the elevated railway, trees and lamps.
 import * as THREE from 'three';
 import { Buf, join, at, random, paint, speckle } from './kit.js';
-import { DEPTH } from './geo.js';
+import { DEPTH, LIFT } from './geo.js';
 
 const SIGNS = ['김밥나라', '신림곱창', '동네카페', '청년식당', '행복약국', '미소치과', '별난떡볶이', '한마음마트', '달빛노래방', '우리분식', '골목포차', '바른세탁', '하늘PC방', '으뜸부동산', '참좋은빵집', '두바퀴자전거', '느린커피', '온누리안경', '문래철공소', '영웅치킨', '만나식당', '코인세탁', '푸른문구', '국수한그릇'];
 const TONES = ['#c93a2b', '#0a7d4b', '#1d4fa3', '#e2a51c', '#f4f1e8', '#23262c', '#d9601f', '#6a3f94'];
@@ -86,13 +86,12 @@ export function createWorld(geo, scene, { low = false } = {}) {
   roadMats.trunk = roadMats.motorway = roadMats.primary;
   roadMats.rail = mat({ map: paint(128, 128, (g) => { g.fillStyle = '#6f675d'; g.fillRect(0, 0, 128, 128); speckle(g, 128, 128, 2500, ['#333', '#aaa', '#554'], 4); g.fillStyle = '#4a4038'; for (let y = 4; y < 128; y += 21) g.fillRect(18, y, 92, 8); g.fillStyle = '#c9c6c0'; g.fillRect(34, 0, 5, 128); g.fillRect(89, 0, 5, 128); }) });
   wet.push(roadMats.primary, roadMats.secondary, roadMats.tertiary);
-  const LIFT = { rail: 0.35, tertiary: 0.07, secondary: 0.1, primary: 0.13, trunk: 0.16, motorway: 0.18 };
   const roadBufs = new Map(), concrete = mat({ color: '#a9a69e' }), concreteBufs = new Map();
   const cell = (map, x, z, kind = '') => { const k = `${Math.floor(x / 400)},${Math.floor(z / 400)},${kind}`; if (!map.has(k)) map.set(k, new Buf()); return map.get(k); };
   for (const r of geo.roads) {
     const pts = [];
     for (let i = 1; i < r.pts.length; i++) {
-      const [a, b] = [r.pts[i - 1], r.pts[i]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 12));
+      const [a, b] = [r.pts[i - 1], r.pts[i]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6));
       for (let k = i === 1 ? 0 : 1; k <= n; k++) pts.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
     }
     let v = 0;
@@ -101,9 +100,11 @@ export function createWorld(geo, scene, { low = false } = {}) {
     const h = r.half, up = LIFT[r.kind];
     for (let i = 0; i < pts.length - 1; i++) {
       const l = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]), w = v + l / (r.kind === 'rail' ? 4 : 16);
-      cell(roadBufs, ...pts[i], r.kind).quad(pt(i, -h, up), pt(i, h, up), pt(i + 1, h, up), pt(i + 1, -h, up), [1, 1, 1], [0, v, 1, v, 1, w, 0, w]);
-      v = w;
       const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
+      // no lane lines or kerbs where another street crosses
+      const bare = r.kind !== 'rail' && [-0.8, 0, 0.8].some((o) => geo.crossed(r, mid[0] + side[i][0] * h * o, mid[1] + side[i][1] * h * o, side[i][1], -side[i][0]));
+      cell(roadBufs, ...pts[i], r.kind).quad(pt(i, -h, up), pt(i, h, up), pt(i + 1, h, up), pt(i + 1, -h, up), [1, 1, 1], bare ? [0.12, v, 0.32, v, 0.32, w, 0.12, w] : [0, v, 1, v, 1, w, 0, w]);
+      v = w;
       const deep = (o) => geo.depth(mid[0] + side[i][0] * o, mid[1] + side[i][1] * o) > 0.4;
       if (deep(-h) || deep(0) || deep(h)) {
         const c = cell(concreteBufs, ...pts[i]);
@@ -135,7 +136,7 @@ export function createWorld(geo, scene, { low = false } = {}) {
   for (let S = 0; S < P.length; S += 240) {
     const b = new Buf(), c = new Buf(), end = Math.min(P.length, S + 240);
     for (let s = S; s < end - 0.01; s += 4) {
-      const e = Math.min(end, s + 4), A = P.at(s), B = P.at(e), ya = geo.pathY(s), yb = geo.pathY(e), up = geo.pathDrop(s) < 0.05 ? 0.12 : 0.03;
+      const e = Math.min(end, s + 4), A = P.at(s), B = P.at(e), ya = geo.pathY(s), yb = geo.pathY(e), up = 0;
       const pt = (q, o, y) => [q.x - q.tz * o, y, q.z + q.tx * o], w = 1.9;
       b.quad(pt(A, -w, ya + up), pt(A, w, ya + up), pt(B, w, yb + up), pt(B, -w, yb + up), [1, 1, 1], [0, s / 8, 1, s / 8, 1, e / 8, 0, e / 8]);
       const d = geo.pathDrop(s);

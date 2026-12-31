@@ -1,6 +1,7 @@
 // Everybody else: walkers and cyclists on the path, cars and buses, Line 2 trains, traffic lights, finds and coins.
 import * as THREE from 'three';
 import { Buf, join, at, random, paint } from './kit.js';
+import { LIFT } from './geo.js';
 
 export function createLife(geo, scene, world, { low = false } = {}) {
   const P = geo.path, rnd = random(77), flat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2 });
@@ -35,7 +36,6 @@ export function createLife(geo, scene, world, { low = false } = {}) {
   const kinds = [['#f3f3f0', 'car'], ['#22262b', 'car'], ['#8d9296', 'car'], ['#e8772e', 'taxi'], ['#2a62b8', 'bus'], ['#f0f0ec', 'van'], ['#4b9b4a', 'bus'], ['#b63128', 'car'], ['#d5d8d9', 'car']].map(([c, k]) => [carG(c, k), k]);
   const streets = geo.roads.filter((r) => r.kind !== 'rail' && r.pts.length > 1).map((r) => { const s = [0]; for (let i = 1; i < r.pts.length; i++) s.push(s[i - 1] + Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1])); return { r, s, len: s[s.length - 1] }; }).filter((q) => q.len > 45);
   const cars = Array.from({ length: low ? 22 : 46 }, (_, i) => { const [g, kind] = kinds[i % kinds.length], m = solid(g, gloss); m.visible = false; scene.add(m); return { m, kind, on: false, v: 0 }; });
-  const LIFT = { tertiary: 0.07, secondary: 0.1, primary: 0.13, trunk: 0.16, motorway: 0.18 };
   const placeCar = (c, eye, first) => {
     for (let k = 0; k < 14; k++) {
       const q = streets[(Math.random() * streets.length) | 0], i = 1 + ((Math.random() * (q.r.pts.length - 1)) | 0), p = q.r.pts[i], d = Math.hypot(p[0] - eye.x, p[1] - eye.z);
@@ -140,7 +140,7 @@ export function createLife(geo, scene, world, { low = false } = {}) {
       let found = null; for (const f of finds) { f.ring.visible = !f.got; if (!f.got && Math.hypot(f.x - b.x, f.z - b.z) < Math.abs(f.off) + 1.6 && Math.abs(f.y - b.y) < 3) { f.got = true; found = f; } }
       rain.visible = world.wetness > 0 && !geo.covered(eye.x, eye.z, eye.y - 1.5);
       if (rain.visible) { for (let i = 0; i < RAIN; i++) { let y = rp[i * 6 + 1] - dt * 13; if (y < -2) y += 16; rp[i * 6 + 1] = y; rp[i * 6 + 4] = y + 0.55; } rainG.attributes.position.needsUpdate = true; rain.position.set(eye.x, eye.y - 4, eye.z); }
-      petals.visible = !world.wetness; if (petals.visible) { pet.forEach((p, i) => { p[0] += dt * (0.5 + Math.sin(t + p[3]) * 0.4); p[1] -= dt * 0.45; p[2] += dt * 0.25; if (p[1] < 0) p[1] += 7; const w = (v, c) => ((((v - c) % 24) + 36) % 24) - 12 + c; E.set(t * 1.7 + p[3], p[3] + t, p[3]); petals.setMatrixAt(i, M.compose(T.set(w(p[0], eye.x), eye.y - 2.6 + p[1], w(p[2], eye.z)), Q.setFromEuler(E), S)); }); petals.instanceMatrix.needsUpdate = true; }
+      petals.visible = !world.wetness; if (petals.visible) { pet.forEach((p, i) => { p[0] += dt * (0.5 + Math.sin(t + p[3]) * 0.4); p[1] -= dt * 0.45; p[2] += dt * 0.25; if (p[1] < 0) p[1] += 7; const w = (v, c) => ((((v - c) % 24) + 36) % 24) - 12 + c; E.set(t * 1.7 + p[3], p[3] + t, p[3]); petals.setMatrixAt(i, M.compose(T.set(w(p[0], eye.x), eye.y - 2.6 + p[1], w(p[2], eye.z)), Q.setFromEuler(E), S.setScalar(T.distanceTo(eye) < 2 ? 0.0001 : 1))); }); petals.instanceMatrix.needsUpdate = true; }
       started = true;
       return { bump, coins: got, found };
     },

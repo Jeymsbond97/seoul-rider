@@ -50,6 +50,8 @@ export class Line {
 }
 
 export const HALF = { motorway: 8, trunk: 7, primary: 6.5, secondary: 5.5, tertiary: 4.5, rail: 2.2 };
+/** How high each kind of street is drawn above the ground. Wheels and shoes stand on the same height. */
+export const LIFT = { rail: 0.35, tertiary: 0.07, secondary: 0.1, primary: 0.13, trunk: 0.16, motorway: 0.18 };
 export const DEPTH = 5; // how far the stream paths lie below the streets
 
 export function createGeo(data) {
@@ -79,7 +81,8 @@ export function createGeo(data) {
   };
   const terrain = (x, z) => street(x, z) - depth(x, z);
   const pathDrop = (s) => { const a = path.at(s); return drop[a.i] + (drop[Math.min(a.i + 1, drop.length - 1)] - drop[a.i]) * a.t; };
-  const pathY = (s) => { const a = path.at(s); return street(a.x, a.z) - pathDrop(s) + 0.06; };
+  // In the streets the red lane lies on top of the asphalt, so it is a little higher there.
+  const pathY = (s) => { const a = path.at(s), d = pathDrop(s); return street(a.x, a.z) - d + 0.09 + 0.1 * (1 - ramp(d, 0, 0.6)); };
 
   const roads = data.roads.map(([kind, bridge, pts]) => {
     const line = [];
@@ -87,21 +90,25 @@ export function createGeo(data) {
     return { kind, bridge, pts: line, half: HALF[kind] };
   });
   // Only pieces of street that cross a stream matter as separate surfaces.
-  const decks = new Map();
+  const decks = new Map(), paved = new Map();
+  const file = (map, a, b, entry) => {
+    for (let x = Math.floor((Math.min(a[0], b[0]) - 9) / 32); x <= (Math.max(a[0], b[0]) + 9) / 32; x++)
+      for (let z = Math.floor((Math.min(a[1], b[1]) - 9) / 32); z <= (Math.max(a[1], b[1]) + 9) / 32; z++) {
+        const k = x * 10000 + z;
+        if (!map.has(k)) map.set(k, []);
+        map.get(k).push(entry);
+      }
+  };
   for (const r of roads)
     for (let i = 1; i < r.pts.length; i++) {
       const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(l / 6);
+      if (r.kind !== 'rail') file(paved, a, b, [a, b, r.half, LIFT[r.kind], r]);
       let over = false;
       for (let k = 0; k <= n && !over; k++)
         for (const o of [-r.half, 0, r.half])
           if (depth(a[0] + ((b[0] - a[0]) * k) / n - ((b[1] - a[1]) / l) * o, a[1] + ((b[1] - a[1]) * k) / n + ((b[0] - a[0]) / l) * o) > 0.1) over = true;
       if (!over) continue;
-      for (let x = Math.floor((Math.min(a[0], b[0]) - 9) / 32); x <= (Math.max(a[0], b[0]) + 9) / 32; x++)
-        for (let z = Math.floor((Math.min(a[1], b[1]) - 9) / 32); z <= (Math.max(a[1], b[1]) + 9) / 32; z++) {
-          const k = x * 10000 + z;
-          if (!decks.has(k)) decks.set(k, []);
-          decks.get(k).push([a, b, r.half]);
-        }
+      file(decks, a, b, [a, b, r.half]);
     }
   const onDeck = (x, z) => {
     for (const [a, b, half] of decks.get(Math.floor(x / 32) * 10000 + Math.floor(z / 32)) ?? []) {
@@ -110,13 +117,34 @@ export function createGeo(data) {
     }
     return false;
   };
+  /** Height of the asphalt above the ground at this point, 0 beside the streets. */
+  const asphalt = (x, z) => {
+    let up = 0;
+    for (const [a, b, half, lift] of paved.get(Math.floor(x / 32) * 10000 + Math.floor(z / 32)) ?? []) {
+      if (lift <= up) continue;
+      const ex = b[0] - a[0], ez = b[1] - a[1], t = clamp(((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+      if (Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) < half) up = lift;
+    }
+    return up;
+  };
+  /** Does another street cross road r at this point? tx, tz is the direction of r. */
+  const crossed = (r, x, z, tx, tz) => {
+    for (const [a, b, half, , o] of paved.get(Math.floor(x / 32) * 10000 + Math.floor(z / 32)) ?? []) {
+      if (o === r) continue;
+      const ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez) || 1;
+      if (Math.abs((ex * tx + ez * tz) / l) > 0.9) continue; // runs alongside
+      const t = clamp(((x - a[0]) * ex + (z - a[1]) * ez) / (l * l), 0, 1);
+      if (Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t) < half) return true;
+    }
+    return false;
+  };
   /** The surface under a wheel that is now at height y. A rider below a bridge stays below it. */
   const surface = (x, z, y) => {
-    const h = street(x, z), low = h - depth(x, z);
-    let best = low;
+    const h = street(x, z), low = h - depth(x, z), top = h + asphalt(x, z);
+    let best = h - low > 0.1 ? low : top;
     const p = path.near(x, z);
     if (p && Math.abs(p.d) < 2.3) { const q = pathY(p.s); if (q <= y + 1 && q > best) best = q; }
-    if (h - low > 0.1 && h <= y + 1 && h > best && onDeck(x, z)) best = h;
+    if (h - low > 0.1 && h <= y + 1 && top > best && onDeck(x, z)) best = top;
     return best;
   };
   const viaduct = (() => {
@@ -159,5 +187,5 @@ export function createGeo(data) {
     }
     return hit;
   };
-  return { data, street, depth, terrain, surface, covered, onDeck, pushOut, path, pathY, pathDrop, dorim, anyang, roads, houses, viaduct, clamp, ramp };
+  return { data, street, depth, terrain, surface, covered, onDeck, crossed, pushOut, path, pathY, pathDrop, dorim, anyang, roads, houses, viaduct, clamp, ramp };
 }
