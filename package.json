@@ -1,0 +1,17 @@
+{
+  "name": "seoul-ride",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A 3D bicycle ride through Seoul in the browser, from Sillim Station to Yangpyeong Station",
+  "scripts": {
+    "start": "http-server site -p 5173 -c-1",
+    "robot": "node tools/robot.mjs",
+    "shot": "node tools/shot.mjs"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1",
+    "playwright-core": "^1.50.0",
+    "three": "0.180.0"
+  }
+}

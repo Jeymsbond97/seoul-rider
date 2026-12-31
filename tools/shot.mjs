@@ -1,0 +1,13 @@
+import {chromium} from 'playwright-core'; import http from 'http'; import fs from 'fs'; import path from 'path';
+const T={'.html':'text/html','.js':'text/javascript','.json':'application/json'};
+const srv=http.createServer((q,r)=>{const f='site'+(q.url.split('?')[0]==='/'?'/index.html':q.url.split('?')[0]);fs.readFile(f,(e,d)=>{r.writeHead(e?404:200,{'content-type':T[path.extname(f)]||'text/plain'});r.end(d)})}).listen(5199);
+const b=await chromium.launch({executablePath:process.env.CHROME||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist','--headless=new']});
+const [w,h]=(process.env.SIZE||'1100x700').split('x').map(Number);
+const p=await b.newPage({viewport:{width:w,height:h}}); p.on('console',m=>['error','warning'].includes(m.type())&&console.log('['+m.type()+']',m.text().slice(0,400))); p.on('pageerror',e=>console.log('PAGEERROR',e.stack.slice(0,600)));
+await p.route('**/three@0.180.0/build/*',r=>r.fulfill({path:'node_modules/three/build/'+path.basename(r.request().url()),contentType:'text/javascript',headers:{'access-control-allow-origin':'*'}}));
+await p.route('**fonts.g**',r=>r.abort());
+await p.addInitScript(()=>{window.__test=true;window.__hold=true});
+const t0=Date.now(); await p.goto('http://localhost:5199/'); await p.waitForFunction(()=>document.body.classList.contains('ready')||document.body.classList.contains('failed'),null,{timeout:240000}); console.log('ready ms',Date.now()-t0, await p.evaluate(()=>document.getElementById('fail').textContent));
+const jobs=JSON.parse(process.argv[2]); fs.mkdirSync('shots',{recursive:true});
+for(const j of jobs){ const info=await p.evaluate(j=>{const a=window.__app; if(j.menu){a.set({menuS:j.menu});a.show('menu');a.frame(.02);a.frame(.02)} else { a.set({mode:j.mode||'free',from:0}); a.start(); if(j.look)a.setLook(j.look); a.bike.place(j.s); a.set({auto:true,view:j.view||0}); for(let i=0;i<(j.n||30);i++){ const r=a.renderer.render; if(i<(j.n||30)-1)a.renderer.render=()=>{}; a.frame(1/30); a.renderer.render=r;} } if(j.cam){a.camera.up.set(0,1,0);a.camera.position.set(a.bike.x+j.cam[0],a.bike.y+j.cam[1],a.bike.z+j.cam[2]);a.camera.lookAt(a.bike.x+j.cam[3],a.bike.y+j.cam[4],a.bike.z+j.cam[5]);a.world.update(9,a.camera.position);a.renderer.render(a.scene,a.camera)} const i=a.renderer.info.render; return {calls:i.calls,tris:i.triangles,v:a.bike.v.toFixed(1),s:a.geo.path.near(a.bike.x,a.bike.z)?.s|0,state:a.state}},j); await p.screenshot({path:`shots/${j.name}.png`,timeout:180000}); console.log(j.name,JSON.stringify(info)); }
+await b.close(); srv.close();

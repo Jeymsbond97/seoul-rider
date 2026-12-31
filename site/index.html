@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<title>Seoul Ride</title>
+<meta name="claude:search" content="A 3D cycling game in the browser. A boy rides a teal bicycle 8.7 km through Seoul, from Sillim Station along the Dorimcheon and Anyangcheon streams to an office near Yangpyeong Station. Free ride, a commute against the clock, carrying iced coffee, and arriving dry in the rain. Subway-sign look in green and white; Uzbek, English and Korean.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* Seoul subway signage: white boards, Line 2 green, black Hangul. One palette in both themes, because it sits on a 3D scene. */
+:root{color-scheme:light;--line:#00a84d;--deep:#00713a;--ink:#16211b;--board:#fdfdfb;--soft:#5b665f;--red:#d5372a}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:#cfdde0;color:var(--ink);font:16px/1.45 "IBM Plex Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;min-height:44px}
+button:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body data-state="load">
+<canvas id="view" tabindex="0" aria-label="Seoul Ride"></canvas>
+
+<style>
+#menu{position:fixed;inset:0 auto 0 0;width:min(500px,100%);background:var(--board);display:flex;flex-direction:column;overflow-y:auto;border-right:14px solid var(--line)}
+body:not([data-state=menu]):not([data-state=load]) #menu{display:none}
+#menu>div{padding:18px 30px 22px;display:grid;gap:14px}
+#go{position:sticky;bottom:10px;margin-bottom:6px}
+#top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#top span{display:flex}
+#top button{padding:0 10px;color:var(--soft);font-weight:500}
+#top [aria-pressed=true]{color:var(--deep);text-decoration:underline;text-underline-offset:6px;text-decoration-thickness:3px}
+h1{margin:0;font:400 58px/0.95 "Black Han Sans","IBM Plex Sans KR",sans-serif;letter-spacing:-.01em}
+h1 small{display:block;font:700 20px/1.3 "IBM Plex Sans KR",sans-serif;letter-spacing:0;margin-top:10px}
+#menu p{margin:0;color:var(--soft)}
+#modes{display:grid;gap:2px}
+#modes button{display:grid;grid-template-columns:22px 1fr auto;column-gap:12px;text-align:left;padding:9px 0;align-items:center}
+#modes b{font-size:18px}#modes em{font-style:normal;font-weight:700;color:#9a6a00;font-size:14px}
+#modes span{grid-column:2/4;color:var(--soft);font-size:14.5px;display:none}
+#modes [aria-pressed=true] span{display:block}
+#modes i{width:20px;height:20px;border-radius:50%;border:5px solid #c9d2cc}
+#modes [aria-pressed=true] i{border-color:var(--line);background:var(--line);box-shadow:inset 0 0 0 3px #fff}
+.set{display:grid;gap:4px}.set>label{font-weight:700;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:0 16px}
+.chips button{padding:0;color:var(--soft);font-weight:500;border-bottom:3px solid transparent;min-height:38px}
+.chips [aria-pressed=true]{color:var(--ink);font-weight:700;border-color:var(--line)}
+.big{background:var(--line);color:#fff;font-weight:700;font-size:20px;min-height:58px;padding:0 26px;border-radius:4px;box-shadow:0 5px 0 var(--deep)}
+.big:hover{background:#00b554}.big:active{transform:translateY(4px);box-shadow:0 1px 0 var(--deep)}
+.big:disabled{background:#c5cec8;box-shadow:0 5px 0 #a5afa8;cursor:default}
+#load{height:6px;background:#e3e8e4}#bar{height:100%;width:3%;background:var(--line);transition:width .3s}
+.ready #load,.ready #wait{display:none}
+#fail{color:var(--red)!important;font-weight:700}
+#menu .fine{font-size:13px;line-height:1.4}#menu .fine a{color:inherit}
+@media(max-width:900px){#menu{inset:auto 0 0 0;width:100%;max-height:66%;border-right:0;border-top:12px solid var(--line)}#menu>div{padding:16px 18px;gap:12px}h1{font-size:42px}h1 small{font-size:16px;margin-top:4px}}
+</style>
+<main id="menu"><div>
+  <div id="top"><span><button data-lang="uz">O‘zbekcha</button><button data-lang="en">English</button><button data-lang="ko">한국어</button></span><button id="sound" data-w="sound">Ovoz</button></div>
+  <h1>서울 라이드<small>Seoul Ride</small></h1>
+  <p data-w="sub">Sillim bekatidan ishxonagacha, haqiqiy xaritadagi 8,7 kilometr.</p>
+  <div id="modes">
+    <button data-mode="free"><i></i><b data-w="free">Erkin sayr</b><em></em><span data-w="freeT"></span></button>
+    <button data-mode="first"><i></i><b data-w="first">Ish 9:00 da</b><em></em><span data-w="firstT"></span></button>
+    <button data-mode="coffee"><i></i><b data-w="coffee">To‘rtta muzli amerikano</b><em></em><span data-w="coffeeT"></span></button>
+    <button data-mode="wet"><i></i><b data-w="wet">Yomg‘ir mavsumi</b><em></em><span data-w="wetT"></span></button>
+  </div>
+  <div class="set"><label data-w="from">Qayerdan</label><div class="chips" id="from"></div></div>
+  <div class="set"><label data-w="light">Ob-havo</label><div class="chips"><button data-look="morning" data-w="morning">Ertalab</button><button data-look="evening" data-w="evening">Kechqurun</button><button data-look="night" data-w="night">Tun</button><button data-look="rain" data-w="rain">Yomg‘ir</button></div></div>
+  <button class="big" id="go" disabled data-w="ride">Yo‘lga chiqish</button>
+  <p id="wait" data-w="loading">Shahar qurilmoqda</p><div id="load"><div id="bar"></div></div><p id="fail" role="alert"></p>
+  <p class="fine"><span data-w="credit"></span> Map © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL), via OpenFreeMap and <a href="https://github.com/synabreu/seoul-3d-atlas">seoul-3d-atlas</a>. Elevation: Mapzen, AWS Terrain Tiles. 3D: three.js (MIT). <a href="data/corridor.json">Data</a></p>
+</div></main>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none}
+body:not([data-state=ride]):not([data-state=pause]) #hud{display:none}
+#route{position:absolute;top:14px;left:50%;transform:translateX(-50%);width:min(760px,calc(100% - 28px));background:var(--board);padding:13px 44px 30px;border-radius:4px;box-shadow:0 3px 14px rgba(20,40,30,.22)}
+#track{position:relative;height:8px;background:#cfd8d2;border-radius:4px}
+#done{position:absolute;inset:0 auto 0 0;background:var(--line);border-radius:4px}
+#stops{list-style:none;margin:0;padding:0}
+#stops li{position:absolute;top:4px;transform:translateX(-50%);text-align:center;font-size:13px;font-weight:700;white-space:nowrap}
+#stops i{display:block;width:14px;height:14px;margin:-7px auto 5px;border-radius:50%;background:#fff;border:3px solid #a9b5ad}
+#stops .past i{border-color:var(--line)}#stops span{display:block}
+#you{position:absolute;top:50%;width:22px;height:22px;margin:-11px;border-radius:50%;background:#ffd23f;border:4px solid var(--ink)}
+#speed{position:absolute;left:18px;bottom:18px;background:var(--board);border-left:10px solid var(--line);border-radius:4px;padding:10px 18px 12px 14px;box-shadow:0 3px 14px rgba(20,40,30,.22);min-width:210px}
+#speed strong{font:400 54px/1 "Black Han Sans",sans-serif;font-variant-numeric:tabular-nums}
+#speed div{display:flex;gap:16px;font-size:15px;font-weight:500}
+.meter{height:6px;background:#dce3de;border-radius:3px;margin-top:7px;overflow:hidden}.meter u{display:block;height:100%;background:#f0a91e}
+#meter .meter u{background:#2f86b5}#meter{margin-top:8px;font-size:14px;font-weight:700}
+#clock{position:absolute;right:18px;top:112px;font:400 34px/1 "Black Han Sans",sans-serif;background:var(--ink);color:#ffd23f;padding:9px 14px 7px;border-radius:4px;font-variant-numeric:tabular-nums}
+#clock.late{color:#ff8a7c}
+#mini{position:absolute;right:18px;bottom:18px;width:168px;height:168px;border-radius:50%;border:5px solid var(--board);box-shadow:0 3px 14px rgba(20,40,30,.3)}
+#say{position:absolute;top:124px;left:50%;transform:translate(-50%,-10px);background:var(--ink);color:#fff;font-weight:500;padding:9px 18px;border-radius:4px;opacity:0;transition:.25s;max-width:calc(100% - 32px);text-align:center}
+#say.on{opacity:1;transform:translate(-50%,0)}
+#find{position:absolute;left:50%;bottom:34px;transform:translate(-50%,20px);width:min(400px,calc(100% - 32px));background:#ffd23f;padding:14px 20px;border-radius:4px;opacity:0;transition:.3s}
+#find.on{opacity:1;transform:translate(-50%,0)}#find b{font-size:19px;display:block}
+#pad{display:none}.touch #pad{display:block}
+#stick{position:absolute;left:22px;bottom:128px;width:132px;height:132px;border-radius:50%;background:rgba(253,253,251,.45);border:3px solid rgba(253,253,251,.85);pointer-events:auto;touch-action:none}
+#knob{position:absolute;inset:36px;border-radius:50%;background:var(--board)}
+#tb{position:absolute;right:18px;bottom:200px;display:grid;gap:10px;pointer-events:auto}#tb button{background:var(--board);width:58px;height:52px;border-radius:4px;font-weight:700}
+@media(max-width:700px){#route{padding:10px 26px 26px}#stops li:nth-child(even) span{display:none}#mini{width:120px;height:120px}#speed{min-width:0;padding:8px 12px}#speed strong{font-size:40px}#clock{top:96px;font-size:26px}}
+@media(max-height:520px){#stick{bottom:18px;left:240px}#tb{right:200px;bottom:18px;display:flex}}
+</style>
+<section id="hud" aria-live="off">
+  <div id="route"><div id="track"><div id="done"></div><ul id="stops"></ul><div id="you"></div></div></div>
+  <div id="clock" hidden></div>
+  <div id="say" role="status"></div>
+  <div id="speed"><strong id="kmh">0</strong> <span data-w="kmh">km/soat</span>
+    <div><span><b id="left">8.7</b> <span data-w="km">km</span> <span data-w="left">qoldi</span></span><span><b id="coins">0</b> <span data-w="coins">Tanga</span></span></div>
+    <div class="meter"><u id="energy" style="width:100%"></u></div>
+    <div id="meter" hidden style="display:block"><span id="meterL"></span><span class="meter" style="display:block"><u id="meterV" style="width:100%"></u></span></div></div>
+  <canvas id="mini" width="336" height="336"></canvas>
+  <div id="find"><b id="fa"></b><span id="fb"></span></div>
+  <div id="pad"><div id="stick"><div id="knob"></div></div><div id="tb"><button id="tbell" aria-label="Bell">B</button><button id="tauto" aria-label="Autopilot">F</button><button id="tpause" aria-label="Pause">II</button></div></div>
+</section>
+
+<style>
+.sheet{position:fixed;inset:0;display:none;place-items:center;background:rgba(14,28,21,.5);padding:16px;overflow:auto}
+[data-state=pause] #pause,[data-state=done] #end{display:grid}
+.sheet>div{background:var(--board);border-top:14px solid var(--line);border-radius:4px;padding:24px 28px 28px;width:min(470px,100%);display:grid;gap:18px}
+h2{margin:0;font:400 34px/1.1 "Black Han Sans","IBM Plex Sans KR",sans-serif}
+#keys{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}
+kbd{display:inline-block;min-width:34px;padding:2px 7px;margin-right:9px;text-align:center;background:var(--ink);color:#fff;border-radius:3px;font:700 14px/1.5 "IBM Plex Sans KR",sans-serif}
+.row{display:flex;gap:18px;flex-wrap:wrap;align-items:center}.plain{font-weight:700;text-decoration:underline;text-underline-offset:5px;padding:0}
+#medal{justify-self:start;font-weight:700;font-size:20px;padding:6px 16px;border-radius:4px;background:#e4e9e5}
+#medal[data-m=gold]{background:#ffd23f}#medal[data-m=silver]{background:#cfd8dc}#medal[data-m=bronze]{background:#e0a877}
+#rows{margin:0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px}#rows dt{color:var(--soft);font-size:14px}#rows dd{margin:0;font:400 27px/1.1 "Black Han Sans",sans-serif}
+</style>
+<section class="sheet" id="pause"><div><h2 data-w="paused">Pauza</h2><div id="keys"></div><div class="row"><button class="big" id="resume" data-w="back">Davom etish</button><button class="plain home" data-w="menu">Bosh menyu</button><button class="plain" id="full" data-w="full">Butun ekran</button></div></div></section>
+<section class="sheet" id="end"><div><h2 data-w="done">Ishxonaga yetdingiz</h2><div id="medal"></div><dl id="rows"></dl><div class="row"><button class="big" id="again" data-w="again">Yana bir marta</button><button class="plain home" data-w="menu">Bosh menyu</button></div></div></section>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.min.js"}}</script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
