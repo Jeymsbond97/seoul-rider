@@ -20,7 +20,8 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
   const act = (p, mode) => { p.mode = mode; p.t = 0; p.swing = 0; };
 
   /** Knocks somebody over with the velocity vx, vz. */
-  const knock = (p, vx, vz, damage = 0) => {
+  const knock = (p, vx, vz, damage = 0, byCar = false) => {
+    p.byCar = byCar; // hit by a driver: no reason to blame the boy
     if (p.mode === 'down' || p.mode === 'off') return;
     p.vx = vx; p.vz = vz; p.vy = 1.3 + Math.min(2.6, Math.hypot(vx, vz) * 0.28); p.hp -= damage;
     p.front = vx * Math.sin(p.heading) + vz * Math.cos(p.heading) > 0 ? 1 : -1; act(p, 'down'); p.rest = p.hp <= 0 ? 7 : 1.5 + Math.min(2, Math.hypot(vx, vz) * 0.2);
@@ -66,7 +67,7 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
         } else if (p.mode === 'down') {
           p.x += p.vx * dt; p.z += p.vz * dt; const k = Math.exp(-dt * (p.vy === 0 ? 5 : 0.6)); p.vx *= k; p.vz *= k;
           if (p.t > p.rest) act(p, 'rise');
-        } else if (p.mode === 'rise') { if (p.t > 1.1) { act(p, p.hp <= 0 || !p.brave ? 'flee' : 'angry'); if (p.hp <= 0) p.hp = 40; } }
+        } else if (p.mode === 'rise') { if (p.t > 1.1) { act(p, p.byCar ? 'walk' : p.hp <= 0 || !p.brave ? 'flee' : 'angry'); p.byCar = false; if (p.hp <= 0) p.hp = 40; } }
         else if (p.mode === 'hurt') { p.x += p.vx * dt; p.z += p.vz * dt; p.vx *= 1 - dt * 5; p.vz *= 1 - dt * 5; if (p.t > 0.42) act(p, p.next); }
         else if (p.mode === 'flee') { p.heading += wrap(Math.atan2(-dx, -dz) - p.heading) * Math.min(1, dt * 6); speed = 4.3; if (p.t > 7) { p.s = P.near(p.x, p.z)?.s ?? p.s; act(p, 'walk'); } }
         else if (p.mode === 'angry') {

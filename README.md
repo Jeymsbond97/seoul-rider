@@ -23,7 +23,7 @@ Open http://localhost:5173.
 
 Four modes: free ride, reach work before 9:00, carry four iced coffees without spilling, and arrive dry in the rain. Uzbek, English and Korean.
 
-The city reacts. Trees, lamps and walls stop the bicycle, and a hard hit throws the rider off. Cars brake, honk, or hit him if he appears too suddenly. People who are knocked over get up, and then run away or fight back. He can get off, walk, box, and take and drive cars. There is no blood; whoever goes down gets up again.
+The city reacts. Trees, lamps and walls stop the bicycle, and a hard hit throws the rider off. Cars queue behind each other, give way at crossings, brake, honk, or hit him if he appears too suddenly. People who are knocked over get up, and then run away or fight back. He can get off, walk, box, and take and drive cars. There is no blood; whoever goes down gets up again.
 
 | Key | Action |
 |---|---|

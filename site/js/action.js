@@ -91,6 +91,7 @@ export function createAction({ geo, bike, life, audio, rider, scene, on }) {
       else if (e.type === 'thud') { if (e.d < 40) audio.thud(1 - e.d / 40); }
       else if (e.type === 'crash') { audio.crash(Math.min(1, e.speed / 14)); hurt(Math.max(0, e.speed - 7) * 1.7); }
       else if (e.type === 'run') { audio.crash(Math.min(1, e.speed / 9)); fall(e.vx * 0.85, e.vz * 0.85, 1.6 + e.speed * 0.2, 6 + e.speed * 3, auto); on.say('wasHit'); }
+      else if (e.type === 'ped') { crowd.knock(e.p, e.vx, e.vz, e.speed * 3, true); audio.thud(Math.max(0.1, 1 - Math.hypot(e.p.x - a.me.x, e.p.z - a.me.z) / 45)); }
       else if (e.type === 'into') { audio.crash(0.6); const s = Math.sin(bike.heading), k = Math.cos(bike.heading); fall(s * 1.2, k * 1.2, 2.2, 4 + e.speed * 1.5, auto); on.say('tree'); }
       else if (e.type === 'punched') { audio.punch(); if (a.me === bike) fall(e.vx * 2, e.vz * 2, 1.3, 8, auto); else if (a.me === foot && !jack) { hurt(8); foot.stagger = 0.35; foot.swing = 0; foot.vx = e.vx * 2.6; foot.vz = e.vz * 2.6; foot.ready = 6; } }
     }
