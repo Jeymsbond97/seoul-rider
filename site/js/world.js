@@ -103,7 +103,7 @@ export function createWorld(geo, scene, { low = false } = {}) {
       const mid = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
       // no lane lines or kerbs where another street crosses
       const bare = r.kind !== 'rail' && [-0.8, 0, 0.8].some((o) => geo.crossed(r, mid[0] + side[i][0] * h * o, mid[1] + side[i][1] * h * o, side[i][1], -side[i][0]));
-      cell(roadBufs, ...pts[i], r.kind).quad(pt(i, -h, up), pt(i, h, up), pt(i + 1, h, up), pt(i + 1, -h, up), [1, 1, 1], bare ? [0.12, v, 0.32, v, 0.32, w, 0.12, w] : [0, v, 1, v, 1, w, 0, w]);
+      cell(roadBufs, ...pts[i], r.kind === 'rail' || r.oneway ? r.kind : 'tertiary').quad(pt(i, -h, up), pt(i, h, up), pt(i + 1, h, up), pt(i + 1, -h, up), [1, 1, 1], bare ? [0.12, v, 0.32, v, 0.32, w, 0.12, w] : [0, v, 1, v, 1, w, 0, w]);
       v = w;
       const deep = (o) => geo.depth(mid[0] + side[i][0] * o, mid[1] + side[i][1] * o) > 0.4;
       if (deep(-h) || deep(0) || deep(h)) {
@@ -235,7 +235,7 @@ export function createWorld(geo, scene, { low = false } = {}) {
     const put = (list, off, scale) => { const q = P.at(s, off + (r2() - 0.5) * 1.5); if (geo.pathDrop(s) > 1 && !geo.covered(q.x, q.z, y(q.x, q.z))) list.push([q.x, y(q.x, q.z) - 0.1, q.z, r2() * 6, scale * (0.85 + r2() * 0.4)]); };
     if (river) { put(cherry, 22, 1.5); put(cherry, 34, 1.6); if (r2() < 0.4) put(cherry, 8, 1.2); } else if (r2() < 0.35) put(r2() < 0.5 ? cherry : green, -3.7, 0.62);
     if (geo.pathDrop(s) > 4.5) for (let k = 0; k < (low ? 3 : 7); k++) { const o = river ? -(9 + r2() * 5) : r2() < 0.6 ? -(4.2 + r2() * 1.6) : -(22 + r2() * 3), q = P.at(s + r2() * 9, o); reeds.push([q.x, y(q.x, q.z) - 0.05, q.z, r2() * 6, 0.7 + r2() * 0.7]); }
-    if (Math.round(s / 9) % 4 === 0) { const q = P.at(s, geo.pathDrop(s) > 1 ? 2.75 : 3.2); lamps.push([q.x, geo.surface(q.x, q.z, geo.pathY(s)) - 0.05, q.z, Math.atan2(-p.tx, -p.tz) + 0, 1]); }
+    if (Math.round(s / 9) % 4 === 0) { const q = P.at(s, geo.pathDrop(s) > 1 ? 2.75 : 3.2); if (!geo.net.driven(q.x, q.z, 1.7) || geo.pathDrop(s) > 4) lamps.push([q.x, geo.surface(q.x, q.z, geo.pathY(s)) - 0.05, q.z, Math.atan2(-p.tx, -p.tz) + 0, 1]); }
     if (Math.round(s / 9) % 17 === 5 && geo.pathDrop(s) > 4.5) { const q = P.at(s, river ? 4.4 : 3.3); benches.push([q.x, y(q.x, q.z), q.z, Math.atan2(p.tx, p.tz) + Math.PI / 2, 1]); }
   }
   for (const r of geo.roads) {
@@ -243,7 +243,7 @@ export function createWorld(geo, scene, { low = false } = {}) {
     let carry = 0;
     for (let i = 1; i < r.pts.length; i++) {
       const a = r.pts[i - 1], b = r.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      for (let k = carry; k < l; k += 16) for (const e of [-1, 1]) { const x = a[0] + ((b[0] - a[0]) * k) / l - ((b[1] - a[1]) / l) * (r.half + 1.4) * e, z = a[1] + ((b[1] - a[1]) * k) / l + ((b[0] - a[0]) / l) * (r.half + 1.4) * e; if (geo.depth(x, z) > 0 || !isNear(x, z, 330)) continue; const p = P.near(x, z); if (p && Math.abs(p.d) < 3.5) continue; const t = toRoad(x, z); if (t && t[0] < 4.4) continue; const q = { x, z }; if (geo.pushOut(q, 0.6)) continue; green.push([x, geo.street(x, z), z, r2() * 6, 0.95 + r2() * 0.5]); }
+      for (let k = carry; k < l; k += 16) for (const e of [-1, 1]) { const x = a[0] + ((b[0] - a[0]) * k) / l - ((b[1] - a[1]) / l) * (r.half + 1.4) * e, z = a[1] + ((b[1] - a[1]) * k) / l + ((b[0] - a[0]) / l) * (r.half + 1.4) * e; if (geo.depth(x, z) > 0 || !isNear(x, z, 330)) continue; const p = P.near(x, z); if (p && Math.abs(p.d) < 3.5) continue; const t = toRoad(x, z); if (t && t[0] < 4.4) continue; if (geo.net.driven(x, z, 2.6)) continue; const q = { x, z }; if (geo.pushOut(q, 0.6)) continue; green.push([x, geo.street(x, z), z, r2() * 6, 0.95 + r2() * 0.5]); }
       carry = (((carry - l) % 16) + 16) % 16;
     }
   }
@@ -277,7 +277,7 @@ export function createWorld(geo, scene, { low = false } = {}) {
   extrude(V.from, V.to, 10, [[-5, 1.1], [-4.8, 1.1], [-4.8, 0], [4.8, 0], [4.8, 1.1], [5, 1.1], [5, -0.4], [2.6, -1.5], [-2.6, -1.5], [-5, -0.4]], concrete);
   for (const o of [-2.2, 2.2]) extrude(V.from, V.to, 10, [[o - 1.5, 0.12], [o + 1.5, 0.12], [o + 1.5, 0], [o - 1.5, 0]], roadMats.rail, [1, 1, 1], false);
   const piers = new Map();
-  for (let s = V.from + 10; s < V.to; s += 30) { const p = D.at(s, V.off - 6), q = D.at(s, V.off), y = geo.terrain(p.x, p.z) - 1, b = cell(piers, p.x, p.z), a = Math.atan2(q.tz, q.tx); geo.addSolid(p.x, p.z, 0.95, y, 9, 'pillar'); b.box(p.x, y, p.z, 1.7, deckY(s) - 2.6 - y, 1.7, a, [0.95, 0.94, 0.9]); b.box((p.x + q.x) / 2, deckY(s) - 3, (p.z + q.z) / 2, 2, 1.7, 9.5, a, [0.95, 0.94, 0.9], true); }
+  for (let s = V.from + 10; s < V.to; s += 30) { const p = D.at(s, V.off - 6), q = D.at(s, V.off), y = geo.terrain(p.x, p.z) - 1; if (geo.net.driven(p.x, p.z, 2.2)) continue; const b = cell(piers, p.x, p.z), a = Math.atan2(q.tz, q.tx); geo.addSolid(p.x, p.z, 0.95, y, 9, 'pillar'); b.box(p.x, y, p.z, 1.7, deckY(s) - 2.6 - y, 1.7, a, [0.95, 0.94, 0.9]); b.box((p.x + q.x) / 2, deckY(s) - 3, (p.z + q.z) / 2, 2, 1.7, 9.5, a, [0.95, 0.94, 0.9], true); }
   for (const b of piers.values()) add(b.done(), concrete, { cast: true });
   const white = mat({ color: '#e9ebe8', roughness: 0.5, side: THREE.DoubleSide });
   const NAMES = { sindaebang: ['신대방', 'Sindaebang'], guro: ['구로디지털단지', 'Guro Digital Complex'], daerim: ['대림', 'Daerim'] };

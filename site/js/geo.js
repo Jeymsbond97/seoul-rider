@@ -187,6 +187,11 @@ export function createGeo(data) {
     }
     return hit;
   };
+  /** Takes away the few made-up or misplaced houses that stand in a driving lane. */
+  const clearHouses = (points) => {
+    const gone = new Set(); for (const p of points) for (const b of blocks.get(Math.floor(p.x / 40) * 10000 + Math.floor(p.z / 40)) ?? []) { const dx = p.x - b.x, dz = p.z - b.z; if (b.style !== 5 && Math.abs(dx * b.c + dz * b.n) < b.w / 2 + 1.1 && Math.abs(-dx * b.n + dz * b.c) < b.l / 2 + 1.1) gone.add(b); }
+    for (const [k, l] of blocks) blocks.set(k, l.filter((b) => !gone.has(b))); for (let i = houses.length; i--; ) if (gone.has(houses[i])) houses.splice(i, 1); return gone.size;
+  };
   // Trees, lamps, pillars and other upright things
   const solids = new Map();
   const addSolid = (x, z, r, y, height, kind) => { const e = { x, z, r, y0: y - 0.5, y1: y + height, kind }; for (let i = Math.floor((x - r - 1) / 8); i <= (x + r + 1) / 8; i++) for (let j = Math.floor((z - r - 1) / 8); j <= (z + r + 1) / 8; j++) { const k = i * 100000 + j; if (!solids.has(k)) solids.set(k, []); solids.get(k).push(e); } };
@@ -201,5 +206,5 @@ export function createGeo(data) {
     }
     return hit;
   };
-  return { data, addSolid, hitSolid, street, depth, terrain, surface, covered, onDeck, crossed, pushOut, path, pathY, pathDrop, dorim, anyang, roads, houses, viaduct, clamp, ramp };
+  return { data, asphalt, addSolid, hitSolid, street, depth, terrain, surface, covered, onDeck, crossed, pushOut, path, pathY, pathDrop, dorim, anyang, roads, houses, clearHouses, viaduct, clamp, ramp };
 }

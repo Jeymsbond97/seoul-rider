@@ -1,4 +1,4 @@
-// Traffic: cars and buses that keep to their streets, brake, honk and hit. A car can also be taken and driven.
+// Traffic: cars and buses that follow their lanes, obey the signals, queue, brake, honk and hit. A car can also be taken and driven.
 import * as THREE from 'three';
 import { join, at } from './kit.js';
 import { LIFT } from './geo.js';
@@ -25,38 +25,41 @@ function shape(c, kind) {
   return join(p);
 }
 
-export function createCars(geo, scene, lights, { count = 46 } = {}) {
+export function createCars(geo, scene, net, { count = 46 } = {}) {
   const gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35, metalness: 0.2 });
   const kinds = [['#f3f3f0', 'car'], ['#22262b', 'car'], ['#8d9296', 'car'], ['#e8772e', 'taxi'], ['#2a62b8', 'bus'], ['#f0f0ec', 'van'], ['#4b9b4a', 'bus'], ['#b63128', 'car'], ['#d5d8d9', 'car']].map(([c, k]) => [shape(c, k), k, c]);
-  const streets = geo.roads.filter((r) => r.kind !== 'rail' && r.pts.length > 1).map((r) => { const s = [0]; for (let i = 1; i < r.pts.length; i++) s.push(s[i - 1] + Math.hypot(r.pts[i][0] - r.pts[i - 1][0], r.pts[i][1] - r.pts[i - 1][1])); return { r, s, len: s[s.length - 1] }; }).filter((q) => q.len > 45);
-  // Which streets begin where another one ends, so that traffic flows on instead of disappearing
-  const ends = new Map(), key = (p) => `${Math.round(p[0] / 4)},${Math.round(p[1] / 4)}`;
-  const join2 = (p, e) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = `${Math.round(p[0] / 4) + i},${Math.round(p[1] / 4) + j}`; if (!ends.has(k)) ends.set(k, []); ends.get(k).push(e); } };
-  for (const q of streets) { const p = q.r.pts, n = p.length - 1; join2(p[0], { q, dir: 1, h: Math.atan2(p[1][0] - p[0][0], p[1][1] - p[0][1]), p: p[0] }); if (q.r.kind === 'tertiary') join2(p[n], { q, dir: -1, h: Math.atan2(p[n - 1][0] - p[n][0], p[n - 1][1] - p[n][1]), p: p[n] }); }
-  const onward = (c) => { const p = c.dir > 0 ? c.q.r.pts[c.q.r.pts.length - 1] : c.q.r.pts[0], all = (ends.get(key(p)) ?? []).filter((e) => e.q !== c.q && Math.hypot(e.p[0] - p[0], e.p[1] - p[1]) < 5 && Math.abs(wrap(e.h - c.heading)) < 1.9); return all.length ? all[(Math.random() * all.length) | 0] : null; };
-  const lane = (c) => (c.q.r.kind === 'tertiary' ? c.q.r.half * 0.47 * c.dir : c.side * c.q.r.half * 0.4);
   const cars = Array.from({ length: count }, (_, i) => { const [g, kind, color] = kinds[i % kinds.length], m = new THREE.Mesh(g, gloss); m.castShadow = true; m.visible = false; m.rotation.order = 'YXZ'; scene.add(m); const [W, L] = SIZE[kind]; return { m, id: i, side: i % 2 ? 1 : -1, kind, color, W, L, on: false, x: 0, y: 0, z: 0, heading: 0, v: 0, mode: 'ai', horn: 0, blocked: 0 }; });
   // the one door that opens: hinged at the front, on the driver's side (left in Korea)
   const door = new THREE.Group(), panel = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.62, 1.08).translate(0, 0, -0.54), new THREE.MeshStandardMaterial({ roughness: 0.35, metalness: 0.2 })), pane = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.38, 0.95).translate(-0.04, 0.48, -0.54), new THREE.MeshStandardMaterial({ color: '#26323a', roughness: 0.2 }));
   panel.castShadow = true; door.add(panel, pane); door.visible = false;
   let first = true;
+  const total = net.lanes.reduce((a, l) => a + l.length, 0), any = () => { let r = Math.random() * total; for (const l of net.lanes) if ((r -= l.length) < 0) return l; return net.lanes[0]; };
+  const choose = (c, t) => { const n = t.kind === 'turn' ? t.next : t.next.filter((q) => c.kind !== 'bus' || q.way === 'ahead'), all = n.length ? n : t.next; let sum = 0; for (const q of all) sum += q.way === 'ahead' ? 3 : 1; let r = Math.random() * sum; for (const q of all) if ((r -= q.way === 'ahead' ? 3 : 1) < 0) return q; return all[0] ?? null; };
+  /** The stretches ahead are chosen early, so that nose, eyes and tail are always on one unbroken way. */
+  const plan = (c) => { let sum = c.track.length - c.s, t = c.track; for (const q of c.route) { sum += q.length; t = q; } while (sum < 70) { const q = choose(c, t); if (!q) break; c.route.push(q); sum += q.length; t = q; } c.next = c.route[0] ?? null; };
+  const lane = (c) => c.route.find((t) => t.kind === 'lane') ?? null;
+  /** A point on the way of car c, d metres before or behind its middle. */
+  const way = (c, d) => {
+    let t = c.track, s = c.s + d;
+    for (let k = 0; s < 0 && k < c.past.length; k++) { t = c.past[k]; s += t.length; }
+    for (let k = 0; s > t.length && k < c.route.length; k++) { s -= t.length; t = c.route[k]; }
+    const a = t.line.at(s), over = s < 0 ? s : s > t.length ? s - t.length : 0; if (over) { a.x += a.tx * over; a.z += a.tz * over; } a.t = t; return a;
+  };
+  /** Where the car stands: its axles are on the lane, so it turns like a car and never on the spot. */
+  const stand = (c) => {
+    const b = c.L * 0.31, f = way(c, b), r = way(c, -b), g = c.lat, h = c.latr ?? c.lat, fx = f.x - f.tz * g, fz = f.z + f.tx * g, rx = r.x - r.tz * h, rz = r.z + r.tx * h, l = Math.hypot(fx - rx, fz - rz) || 1;
+    const x = (fx + rx) / 2, z = (fz + rz) / 2; return { x, z, h: l > 0.5 ? Math.atan2(fx - rx, fz - rz) : c.heading, y: geo.street(x, z) + roadLift(f.t, r.t) };
+  };
+  const roadLift = (a, b) => { const l = (t) => LIFT[(t.road ?? t.next[0].road).kind]; return Math.max(l(a), l(b)); };
   const place = (c, eye) => {
-    for (let k = 0; k < 14; k++) {
-      const q = streets[(Math.random() * streets.length) | 0], i = 1 + ((Math.random() * (q.r.pts.length - 1)) | 0), p = q.r.pts[i], d = Math.hypot(p[0] - eye.x, p[1] - eye.z);
-      if (d > 420 || d < (first ? 28 : 150)) continue;
-      c.q = q; c.dir = q.r.kind === 'tertiary' && Math.random() < 0.5 ? -1 : 1; c.s = c.dir > 0 ? q.s[i - 1] : q.len - q.s[i]; c.side = Math.random() < 0.5 ? -1 : 1;
-      c.top = (c.kind === 'bus' ? 8 : 10) + Math.random() * 4; c.v = c.top * 0.7; c.off = lane(c); c.dodge = 0; c.jam = c.stuck = 0; c.ex = c.ez = 0; const w = where(c, c.s);
-      if (cars.some((o) => o !== c && o.on && Math.hypot(o.x - w.x, o.z - w.z) < 24)) continue; // never on top of another car
-      c.on = c.m.visible = true; c.seen = false; c.mode = 'ai'; c.blocked = 0; c.pitch = 0; c.x = w.x; c.z = w.z; c.y = w.y; c.heading = w.h; return;
+    for (let k = 0; k < 10; k++) {
+      const t = any(); if (t.length < 26) continue; const s = 8 + Math.random() * (t.length - 16), p = t.line.at(s), d = Math.hypot(p.x - eye.x, p.z - eye.z);
+      if (d > 430 || d < (first ? 30 : 170)) continue;
+      if (cars.some((o) => o !== c && o.on && Math.hypot(o.x - p.x, o.z - p.z) < 20)) continue; // never on top of another car
+      Object.assign(c, { track: t, s, past: [], route: [], lat: 0, latr: 0, aim: 0, around: 0, stuck: 0, still: 0, mode: 'ai', blocked: 0, pitch: 0, taste: 0.86 + Math.random() * 0.24, seen: false }); plan(c); c.v = Math.min(8, Math.max(0, t.length - s) * 0.25);
+      const w = stand(c); Object.assign(c, { x: w.x, y: w.y, z: w.z, heading: w.h, on: true }); c.m.visible = true; return;
     }
   };
-  /** Where a car is when it has driven s metres along its street. */
-  function where(c, s) {
-    const q = c.q, r = Math.max(0, Math.min(q.len, c.dir > 0 ? s : q.len - s)); let i = 1; while (i < q.s.length - 1 && q.s[i] < r) i++;
-    const a = q.r.pts[i - 1], e = q.r.pts[i], l = q.s[i] - q.s[i - 1] || 1, f = (r - q.s[i - 1]) / l, tx = (e[0] - a[0]) / l, tz = (e[1] - a[1]) / l;
-    const x = a[0] + (e[0] - a[0]) * f - tz * c.off + c.ex, z = a[1] + (e[1] - a[1]) * f + tx * c.off + c.ez;
-    return { x, z, y: geo.street(x, z) + LIFT[q.r.kind], h: Math.atan2(tx * c.dir, tz * c.dir) };
-  }
   /** Do two cars touch, if the first stood at x, z with heading h? */
   const touch = (c, x, z, h, o, ox = o.x, oz = o.z, gap = 0.15) => {
     const dx = ox - x, dz = oz - z; if (dx * dx + dz * dz > ((c.L + o.L) / 2 + 2) ** 2) return false;
@@ -67,6 +70,72 @@ export function createCars(geo, scene, lights, { count = 46 } = {}) {
   /** Position of something in the car's own directions: side (left is +) and ahead. */
   const local = (c, o) => { const dx = o.x - c.x, dz = o.z - c.z, s = Math.sin(c.heading), k = Math.cos(c.heading); return [dx * k - dz * s, dx * s + dz * k]; };
   const world = (c, u, w) => { const s = Math.sin(c.heading), k = Math.cos(c.heading); return { x: c.x + u * k + w * s, z: c.z - u * s + w * k }; };
+
+  // ---------- how a driver decides ----------
+  /** Does the way a meet the rest of the way b, from s metres on? Remembered, as streets do not move. */
+  const cross = (a, b, s) => { const m = (a.meets ??= new Map()); if (!m.has(b)) { let last = -1; if (a.next[0] !== b.next[0] || a.from !== b.from) for (let k = 0; k <= b.length; k += 1.5) { const p = b.line.at(k); for (let i = 0; i <= a.length; i += 1.5) { const q = a.line.at(i); if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 < 12.5) { last = k; break; } } } m.set(b, a.from === b.from ? -1 : last); } return m.get(b) > s; };
+  const used = new Set(), GAP = 2.2, CALM = 2.4, HARD = 7.5;
+  function think(c, dt, me, people, eye, events) {
+    const gone = () => { c.on = c.m.visible = false; return false; };
+    const far = Math.hypot(c.x - eye.x, c.z - eye.z); if (c.seen && far > 500) return gone(); c.seen = true;
+    // the speed this street and the next bend allow
+    const cruise = (t) => (t.kind === 'turn' ? t.top : { primary: 13.5, trunk: 14, secondary: 12, tertiary: 9 }[t.road.kind] ?? 11) * (c.kind === 'bus' ? 0.85 : 1) * c.taste;
+    let limit = cruise(c.track), acc = 1.7, ahead = null, mine = false, ped = false; const nose = c.L / 2, left = c.track.length - c.s;
+    const slow = (d, v = 0, b = CALM) => { limit = Math.min(limit, Math.sqrt(v * v + 2 * b * Math.max(0, d))); };
+    { let d = left - nose; for (const t of c.route) { if (d > 60) break; slow(d, cruise(t)); d += t.length; } }
+    // signals: stop at the line, and enter only when the junction and the street behind it have room
+    { let base = -c.s, t = c.track; for (let k = 0; k <= c.route.length && base < 60; k++, base += t.length, t = c.route[k - 1]) {
+      const over = c.route[k], out = over?.next[0]; if (!t || t.kind !== 'lane' || !over?.busy || !out) continue;
+      const d = base + t.stop - nose - 0.4; if (d < -1.5) continue; const light = net.light(t); let halt = false;
+      if (light === 'stop') halt = true; else if (light === 'amber') halt = d > (c.v * c.v) / 6.8;
+      else if (d < 6 + (c.v * c.v) / 5) {
+        halt = cars.some((o) => {
+          if (o === c || !o.on || o.mode !== 'ai') return false; if (o.track.hub === over.hub) return o.track !== over && cross(over, o.track, o.s - o.L / 2 - 1);
+          const q = o.route[0]; return o.track.kind === 'lane' && q?.hub === over.hub && q !== over && o.track !== t && o.s + o.L / 2 > o.track.stop + 0.2 && cross(over, q, 0);
+        }); // never into a junction that others still cross
+        if (!halt) { let room = out.length + 40; for (const o of out.cars) if (o !== c) room = Math.min(room, o.s - o.L / 2 + (o.v > 3 ? 14 : 0)); for (const q of cars) if (q !== c && q.on && q.mode === 'ai' && q.track.kind === 'turn' && q.track.next[0] === out) room -= q.L + GAP; halt = room < c.L + GAP; }
+      }
+      if (halt) { slow(d, 0, 3); break; }
+    } }
+    if (c.track.crossings) for (const q of c.track.crossings) { const d = q.s - c.s - nose; if (d > -1 && !q.l.open && d > (c.v * c.v) / 9) slow(d, 0, 3); }
+    // everything on the way in front: sampled along the lane, so a bend does not make him see ghosts
+    const reach = nose + 5 + c.v * 1.3 + (c.v * c.v) / (2 * CALM), pts = []; for (let d = nose * 0.4; d < reach; d += 1.4) { const p = way(c, d), g = c.lat + (c.aim - c.lat) * Math.min(1, d / 14); pts.push([p.x - p.tz * g, p.z + p.tx * g, p.tx, p.tz, d]); }
+    const meet = (x, z, half, y) => { if (Math.abs(y - c.y) > 2.2) return -1; for (const p of pts) { const dx = x - p[0], dz = z - p[1], w = dx * p[2] + dz * p[3]; if (w > -0.75 && w < 0.75 && Math.abs(dx * -p[3] + dz * p[2]) < half) return Math.max(0, p[4] + w); } return -1; };
+    for (const o of cars) {
+      if (o === c || !o.on || (o.x - c.x) ** 2 + (o.z - c.z) ** 2 > (reach + 9) ** 2) continue;
+      const s = Math.sin(o.heading), k = Math.cos(o.heading), cos = Math.cos(o.heading - c.heading), [u, w] = local(c, o); if (w < 0 && Math.abs(u) < c.W) continue;
+      let d = 1e9; for (const e of [-1, -0.5, 0, 0.5, 1]) { const q = e * (o.L / 2 - o.W / 2), m = meet(o.x + s * q, o.z + k * q, c.W / 2 + o.W / 2 + 0.25, o.y); if (m >= 0) d = Math.min(d, m - o.W / 2); }
+      if (d > 1e8) continue;
+      // somebody beside me in his own lane who is not in front: the one further along goes first
+      if (o.mode === 'ai' && cos > 0.3 && w < (c.L + o.L) / 2 - 0.5 && Math.abs(u) > 1.2 && (w < 0 || (w < 0.3 && c.id < o.id))) continue;
+      if (c.free === o) continue; // the two have agreed that c goes first
+      if (o.mode === 'ai' && cos <= 0.3) { const [a, b] = local(o, c), sees = b > 0 && Math.abs(a) < c.L / 2 + 1.6; if (sees && c.id < o.id) continue; } // both in each other's way: one waits
+      const gap = d - nose - GAP, ov = Math.max(0, o.v * cos), was = limit; slow(gap - Math.max(0, c.v - ov) * 0.25, ov); if (gap < c.v * 0.9 && ov <= c.v) limit = Math.min(limit, Math.max(0, ov + gap * 0.5)); if (limit < was) { ahead = o; if (globalThis.WHY) c.why = `${o.id}${o.kind} ${o.track?.kind}${o.track?.way ?? ''} u${u.toFixed(1)} w${w.toFixed(1)} cos${cos.toFixed(1)} v${o.v.toFixed(1)}`; }
+    }
+    const body = (o, half, mineToo) => { const d = meet(o.x, o.z, c.W / 2 + half, o.y); if (d < 0) return; const gap = d - nose - 1.6; slow(gap, 0, 4); if (gap < 2 + c.v * 2.2) { if (mineToo) mine = true; else ped = true; } };
+    if (me.mode !== 'car') { const along = Math.max(0, (me.v ?? 0) * Math.cos((me.heading ?? 0) - c.heading)), d = meet(me.x, me.z, c.W / 2 + 0.7, me.y); if (d >= 0) { const gap = d - nose - 1.8; slow(gap, along, 4); if (gap < 2 + (c.v - along) * 2) mine = true; } }
+    for (const p of people) if (p.mode !== 'off' && (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < (reach + 3) ** 2) body(p, 0.45);
+    // speed
+    const want = limit - c.v; c.v = Math.max(0, want < 0 ? Math.max(limit, c.v - (mine || ped ? HARD : 5.5) * dt) : Math.min(limit, c.v + acc * (1 - (c.v / 16) ** 2) * dt)); if (limit < 0.12 && c.v < 0.35) c.v = 0;
+    // a car that somebody left in the lane: look, then drive round it
+    const wreck = ahead && ahead.mode === 'parked'; c.still = c.v < 0.4 ? c.still + dt : 0;
+    if (wreck && c.still > 2 && !c.aim) for (const g of [-3.3, 3.3]) { const a = way(c, 9), q = { x: a.x - a.tz * g, z: a.z + a.tx * g }; if (geo.asphalt(q.x, q.z) && !cars.some((o) => o !== c && o !== ahead && o.on && Math.hypot(o.x - q.x, o.z - q.z) < 15)) { c.aim = g; c.around = 26; c.still = 0; break; } }
+    if (c.aim) { c.around -= c.v * dt; if (c.around < 0) c.aim = 0; if (c.v < 1.2 && limit > 1) c.v = 1.2; }
+    const old = { s: c.s, lat: c.lat, latr: c.latr, track: c.track, past: c.past, route: c.route }, d = c.v * dt, shift = (g, to, k) => g + Math.sign(to - g) * Math.min(Math.abs(to - g), d * k); c.lat = shift(c.lat, c.aim, 0.42); c.latr = shift(c.latr, c.lat, 0.36);
+    c.s += d;
+    while (c.s >= c.track.length) { if (!c.route.length) return gone(); c.s -= c.track.length; c.past = [c.track, ...c.past.slice(0, 5)]; c.track = c.route[0]; c.route = c.route.slice(1); } plan(c);
+    const n = stand(c);
+    // last safeguard: metal does not go through metal
+    if (d > 0) { const block = cars.find((o) => { if (o === c || !o.on || Math.abs(o.y - n.y) > 2 || !touch(c, n.x, n.z, n.h, o, o.x, o.z, c.free === o ? -0.03 : 0.1)) return false; const w = (o.x - c.x) * Math.sin(c.heading) + (o.z - c.z) * Math.cos(c.heading); return w > 0 || !touch(c, c.x, c.z, c.heading, o, o.x, o.z, c.free === o ? -0.03 : 0.1); }); if (block) { Object.assign(c, old); plan(c); c.v = 0; ahead = block; } }
+    if (c.v > 0) { const w = stand(c); c.x = w.x; c.y = w.y; c.z = w.z; c.heading += wrap(w.h - c.heading); }
+    c.ahead = c.v < 0.4 ? ahead : null; c.stuck = c.v < 0.3 && ahead ? c.stuck + dt : 0; if (c.v > 2) c.free = null;
+    if (c.stuck > 5 && ahead.stuck > 5 && ahead.ahead === c && c.id < ahead.id) { c.free = ahead; const u = local(c, ahead)[0]; if (Math.abs(u) > 0.8) { c.aim = Math.sign(u) * 1.1; c.around = 14; } } // squeeze past, leaning away
+    if (c.stuck > 40 && far > 105) return gone(); // a knot far away dissolves unseen
+    // the horn: at him at once, at the others only after a while
+    c.blocked = mine && c.v < 6 ? c.blocked + dt : 0; c.horn -= dt; const angry = !mine && ahead?.mode === 'parked' && c.still > 3 && Math.hypot(c.x - me.x, c.z - me.z) < 45;
+    if (c.horn < 0 && ((mine && c.blocked > 0.35) || angry)) { c.horn = (angry ? 3 : 1.6) + Math.random() * (angry ? 5 : 2.6); events.push({ type: 'horn', d: Math.hypot(c.x - me.x, c.z - me.z), bus: c.kind === 'bus', long: c.blocked > 5 }); }
+    return true;
+  }
 
   const api = {
     cars, touch, local, world,
@@ -91,52 +160,10 @@ export function createCars(geo, scene, lights, { count = 46 } = {}) {
       c.x = p.x; c.z = p.z; const a = geo.surface(c.x + fx * 1.4, c.z + fz * 1.4, c.y + 0.4), b = geo.surface(c.x - fx * 1.4, c.z - fz * 1.4, c.y + 0.4); c.y += ((a + b) / 2 - c.y) * Math.min(1, dt * 14); c.pitch = -Math.atan2(a - b, 2.8);
     },
     update(dt, me, people, eye, events) {
+      net.time += dt; for (const t of used) t.cars.length = 0; used.clear(); for (const c of cars) if (c.on && c.mode === 'ai') { c.track.cars.push(c); used.add(c.track); }
       for (const c of cars) {
         if (!c.on) { place(c, eye); continue; }
-        if (c.mode === 'ai') {
-          if (c.seen && Math.hypot(c.x - eye.x, c.z - eye.z) > 480) { c.on = c.m.visible = false; continue; }
-          if (c.s >= c.q.len) { // on into the next street
-            const e = onward(c) ?? (Math.hypot(c.x - eye.x, c.z - eye.z) < 130 ? { q: c.q, dir: -c.dir } : null); if (!e) { c.on = c.m.visible = false; continue; } // at a dead end in sight, turn round
-            const x = c.x, z = c.z; c.s -= c.q.len; c.q = e.q; c.dir = e.dir; c.off = lane(c); c.dodge = 0; c.ex = c.ez = 0; const w = where(c, c.s); c.ex = x - w.x; c.ez = z - w.z;
-          }
-          const fade = Math.exp(-dt * Math.min(2.5, 0.35 * c.v)); const exWas = c.ex, ezWas = c.ez; c.ex *= fade; c.ez *= fade;
-          // How fast may I go, so that I can still stop behind what is in front of me?
-          let limit = c.top, mine = false, ahead = null;
-          const s = Math.sin(c.heading), k = Math.cos(c.heading), keep = (gap, v) => { limit = Math.min(limit, Math.max(0, v) + Math.sqrt(2 * 4.2 * Math.max(0, gap)) - (gap < 0 ? 2 : 0)); };
-          for (const o of cars) {
-            if (o === c || !o.on || Math.abs(o.y - c.y) > 2) continue; const dx = o.x - c.x, dz = o.z - c.z, d2 = dx * dx + dz * dz; if (d2 > 3000) continue;
-            const u = dx * k - dz * s, w = dx * s + dz * k, turn = o.heading - c.heading, cs = Math.abs(Math.cos(turn)), sn = Math.abs(Math.sin(turn)), wide = c.W / 2 + (o.W / 2) * cs + (o.L / 2) * sn, long = c.L / 2 + (o.L / 2) * cs + (o.W / 2) * sn;
-            if (w > 0 && Math.abs(u) < wide + 0.25) { const gap = w - long - 1.8, was = limit; keep(gap, o.v * Math.cos(turn)); if (limit < was) ahead = o; }
-            else if (sn > 0.4 && d2 < 1200) { // paths that cross: one of the two waits
-              const vc = Math.max(c.v, 3), os = Math.sin(o.heading), ok = Math.cos(o.heading), mutual = (c.x - o.x) * os + (c.z - o.z) * ok > 0;
-              if (w > 0 && (!mutual || c.id > o.id)) for (let q = 0.4; q < 2.5; q += 0.4) if (touch(c, c.x + s * vc * q, c.z + k * vc * q, c.heading, o, o.x + os * o.v * q, o.z + ok * o.v * q, 0.5)) { keep(vc * q - c.L / 2 - 1.5 > 0 ? (vc * q - 3) * 0.5 : 0, 0); ahead = o; break; }
-            }
-          }
-          // people, and the boy on his bicycle: a driver needs time and room to stop
-          const sees = (o, half) => { if (Math.abs(o.y - c.y) > 2) return false; const [u, w] = local(c, o), closing = Math.max(0, c.v - (o.v ?? 0) * Math.cos((o.heading ?? 0) - c.heading)); return w > 0 && w < c.L / 2 + 1.8 + closing * 0.5 + (closing * closing) / 13 && Math.abs(u) < c.W / 2 + half; };
-          let stop = false; if (me.mode !== 'car' && sees(me, 0.75)) stop = mine = true; if (ahead === me) mine = true;
-          for (const p of people) if (p.mode !== 'off' && (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < 900 && sees({ x: p.x, y: p.y, z: p.z, v: 0 }, 0.35)) stop = true;
-          for (const li of lights) if (li.green) { const [u, w] = local(c, li); if (w > c.L / 2 + 1 && w < c.L / 2 + 16 && Math.abs(u) < 9) keep(w - c.L / 2 - 6, 0); }
-          limit = stop ? 0 : Math.max(0, limit);
-          c.v = c.v > limit ? Math.max(limit, c.v - (stop ? 7.5 : 9) * dt) : Math.min(limit, c.v + 2.6 * dt);
-          // an abandoned car in the way: drive around it when the other lane is free
-          if (ahead && ahead.mode === 'parked' && c.v < 1) { c.jam += dt; if (c.jam > 2 && !c.dodge) { const to = -lane(c), q = where({ ...c, off: to, ex: 0, ez: 0 }, c.s + 9); if (!cars.some((o) => o !== c && o.on && Math.hypot(o.x - q.x, o.z - q.z) < 11 && o !== ahead)) c.dodge = 9; } }
-          if (c.dodge > 0) c.dodge = Math.max(0, c.dodge - dt);
-          const goal = c.dodge > 0 ? -lane(c) : lane(c), slide = goal - c.off, step = Math.sign(slide) * Math.min(Math.abs(slide), dt * (c.dodge > 0 ? 1.6 : 0.3 * c.v)), old = c.off; c.off += step;
-          let go = c.s + c.v * dt, n = where(c, go);
-          { const x = c.x + s * c.v * dt, z = c.z + k * c.v * dt, gx = x - n.x, gz = z - n.z; if (Math.hypot(gx, gz) > 0.12 + Math.abs(step) + c.v * dt * 0.6) { c.ex += gx; c.ez += gz; n = where(c, go); } } // round a corner in a curve, not in a leap
-          let h = c.heading + wrap(n.h - Math.atan2(step, Math.max(0.03, c.v * dt)) * 0.5 * c.dir - c.heading) * Math.min(1, dt * 5);
-          // last safeguard: metal does not go through metal
-          const hits = (q, a) => cars.find((o) => { if (o === c || !o.on || Math.abs(o.y - q.y) > 2 || !touch(c, q.x, q.z, a, o, o.x, o.z, 0.25)) return false; const w = (o.x - c.x) * s + (o.z - c.z) * k; return touch(c, c.x, c.z, c.heading, o) ? w > 0 : true; });
-          let block = hits(n, h);
-          if (block) { c.off = old; c.ex = exWas; c.ez = ezWas; n = where(c, go); h = c.heading + wrap(n.h - c.heading) * Math.min(1, dt * 5); block = hits(n, h); } // no room to change lane: stay in this one
-          if (block) { c.v = 0; c.off = old; c.stuck = (c.stuck ?? 0) + dt; } else { c.s = go; c.x = n.x; c.z = n.z; c.y = n.y; c.heading = h; if (c.v > 1) c.stuck = c.jam = 0; }
-          if (c.v < 0.3 && ahead && !mine) c.stuck = (c.stuck ?? 0) + dt; // a knot of cars far away dissolves unseen
-          if (c.stuck > 14 && Math.hypot(c.x - eye.x, c.z - eye.z) > 90) { c.on = c.m.visible = false; c.stuck = 0; continue; }
-          c.seen = true;
-          c.blocked = mine && c.v < 6 ? c.blocked + dt : 0; c.horn -= dt;
-          const angry = !mine && ahead && c.v < 0.5 && c.stuck > 4 && Math.hypot(c.x - me.x, c.z - me.z) < 45;
-          if (c.horn < 0 && ((mine && c.blocked > 0.12) || angry)) { c.horn = (angry ? 3 : 1.1) + Math.random() * (angry ? 5 : 2.2); events.push({ type: 'horn', d: Math.hypot(c.x - me.x, c.z - me.z), bus: c.kind === 'bus', long: c.blocked > 5 }); }
+        if (c.mode === 'ai') { if (!think(c, dt, me, people, eye, events)) continue;
         } else if (c.mode === 'parked' && Math.hypot(c.x - eye.x, c.z - eye.z) > 260) { c.on = c.m.visible = false; c.mode = 'ai'; continue; }
         // people are solid too
         if (c.mode !== 'car') for (const p of people) {

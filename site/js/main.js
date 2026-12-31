@@ -1,6 +1,7 @@
 // Starts everything, runs the loop, and holds the rules of the four ways to play.
 import * as THREE from 'three';
 import { createGeo } from './geo.js';
+import { createNet } from './net.js';
 import { createBike, autopilot } from './bike.js';
 import { createWorld } from './world.js';
 import { createRider } from './rider.js';
@@ -22,7 +23,7 @@ async function boot() {
   bar(0.08);
   const data = await (await fetch('data/corridor.json')).json(); bar(0.25);
   if (document.fonts) await Promise.race([Promise.all([document.fonts.load('700 40px "IBM Plex Sans KR"', '신림'), document.fonts.load('400 40px "Black Han Sans"', '서울')]), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
-  const geo = createGeo(data); bar(0.35); await pause();
+  const geo = createGeo(data); geo.net = createNet(geo); { const p = []; for (const t of geo.net.tracks) for (let s = 0; s <= t.length; s += 1.5) p.push(t.line.at(s)); geo.clearHouses(p); } bar(0.35); await pause();
 
   const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !touch, powerPreference: 'high-performance' });
   let ratio = Math.min(devicePixelRatio, touch ? 1.25 : 1.6);
@@ -153,7 +154,8 @@ async function boot() {
   const read = () => {
     const k = (...c) => c.some((x) => keys.has(x)); let i = { go: k('KeyW', 'ArrowUp') ? 1 : pad.go, brake: k('KeyS', 'ArrowDown') ? 1 : pad.brake, turn: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0) || pad.turn, sprint: k('ShiftLeft', 'ShiftRight') || pad.sprint, hop: k('Space') };
     const g = navigator.getGamepads?.().find?.((p) => p?.connected); if (g) { const x = g.axes[0]; if (Math.abs(x) > 0.14) i.turn = x; i.go = Math.max(i.go, g.buttons[7]?.value ?? 0); i.brake = Math.max(i.brake, g.buttons[6]?.value ?? 0); i.sprint ||= g.buttons[0]?.pressed; i.hop ||= g.buttons[1]?.pressed; }
-    if (auto) { if (i.go || i.brake || i.turn) auto = false; else { i = autopilot(geo, bike); const round = wayRound(i); for (const l of life.lights) { const s = P.near(bike.x, bike.z)?.s ?? 0, d = l.s - s; if (!l.green && d > -1 && d < 3 + (bike.v * bike.v) / 6) { i.go = 0; i.brake = bike.v > 0.3 ? 0.9 : 0; } } for (const c of life.cars.cars) { if (!c.on || (round && c.v < 0.4) || Math.abs(c.y - bike.y) > 2 || Math.abs(Math.cos(c.heading - bike.heading)) > 0.8 && c.mode === 'ai') continue; const dx = c.x - bike.x, dz = c.z - bike.z, a = dx * Math.sin(bike.heading) + dz * Math.cos(bike.heading), q = Math.abs(dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading)); if (a > 0 && a < 6 + bike.v * 0.8 && q < (c.v > 0.4 ? 2.4 : 0.5 + c.W / 2 * Math.abs(Math.cos(c.heading - bike.heading))) + c.L / 2 * Math.abs(Math.sin(c.heading - bike.heading))) { i.go = 0; i.brake = bike.v > 0.3 ? 1 : 0; } } for (const p of life.crowd.people) { if (p.mode === 'off') continue; const dx = p.x - bike.x, dz = p.z - bike.z, a = dx * Math.sin(bike.heading) + dz * Math.cos(bike.heading); if (a > 0 && a < 11 && Math.abs(dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading)) < 0.9) { if (!p.side) { audio.bell(); p.side = 1; } if (a < 3.4) { i.go = 0; i.brake = bike.v > 1.2 ? 0.9 : 0; } } } } }
+    if (auto) { if (i.go || i.brake || i.turn) auto = false; else { i = autopilot(geo, bike); const round = wayRound(i); for (const l of life.lights) { const s = P.near(bike.x, bike.z)?.s ?? 0, d = l.s - s; if (!l.green && d > -1 && d < 3 + (bike.v * bike.v) / 6) { i.go = 0; i.brake = bike.v > 0.3 ? 0.9 : 0; } } for (const c of life.cars.cars) { if (!c.on || (round && c.v < 0.4) || Math.abs(c.y - bike.y) > 2 || Math.abs(Math.cos(c.heading - bike.heading)) > 0.8 && c.mode === 'ai') continue; const dx = c.x - bike.x, dz = c.z - bike.z, a = dx * Math.sin(bike.heading) + dz * Math.cos(bike.heading), q = Math.abs(dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading)); if (a > 0 && a < 6 + bike.v * 0.8 && q < (c.v > 0.4 ? 2.4 : 0.5 + c.W / 2 * Math.abs(Math.cos(c.heading - bike.heading))) + c.L / 2 * Math.abs(Math.sin(c.heading - bike.heading))) { i.go = 0; i.brake = bike.v > 0.3 ? 1 : 0; } } for (const p of life.crowd.people) { if (p.mode === 'off') continue; const dx = p.x - bike.x, dz = p.z - bike.z, a = dx * Math.sin(bike.heading) + dz * Math.cos(bike.heading); if (a > 0 && a < 11 && Math.abs(dx * Math.cos(bike.heading) - dz * Math.sin(bike.heading)) < 0.9) { if (!p.side) { audio.bell(); p.side = 1; } if (a < 3.4) { i.go = 0; i.brake = bike.v > 1.2 ? 0.9 : 0; } } }
+      const here = P.near(bike.x, bike.z)?.s ?? 0, red = life.lights.some((l) => !l.green && l.s - here > -1 && l.s - here < 4); bike.idle = bike.v < 0.4 && !red ? (bike.idle ?? 0) + 1 / 60 : Math.max(0, (bike.idle ?? 0) - 1 / 60); if (bike.idle > 6 && !red) { i.brake = 0; i.go = bike.v < 1.4 ? 1 : 0; } } }
     return i;
   };
 

@@ -1,12 +1,11 @@
-import fs from 'fs'; import * as THREE from 'three'; import {createGeo} from '../site/js/geo.js';
-const {createCars}=await import(process.argv[2]||'../site/js/cars.js');
-const geo=createGeo(JSON.parse(fs.readFileSync('site/data/corridor.json')));
-const touch=(c,o)=>{const dx=o.x-c.x,dz=o.z-c.z,H=o.heading-c.heading,cs=Math.abs(Math.cos(H)),sn=Math.abs(Math.sin(H)),a=c.W/2,b=c.L/2,p=o.W/2,q=o.L/2,f=(k)=>[Math.abs(dx*Math.cos(k)-dz*Math.sin(k)),Math.abs(dx*Math.sin(k)+dz*Math.cos(k))],[u,w]=f(c.heading),[x,y]=f(o.heading),m=.12;return u<a+p*cs+q*sn-m&&w<b+q*cs+p*sn-m&&x<p+a*cs+b*sn-m&&y<q+b*cs+a*sn-m};
-for(const [name,s] of [['Sillim',20],['Sindorim',5700],['Yangpyeong',8400]]){
- const C=createCars(geo,new THREE.Scene(),[],{count:46}),e=geo.path.at(s),me={mode:'bike',x:e.x,y:-99,z:e.z,v:0,heading:0},ev=[]; let over=0,pairs=new Set(),pop=0,vs=0,n=0,still=0; const was=new Map(); let jump=0;
- for(let i=0;i<30*600;i++){ if(i===3000){const c=C.cars.find(c=>c.on&&c.kind==='bus'&&Math.hypot(c.x-e.x,c.z-e.z)<300)||C.cars[4]; if(c.on){c.mode='parked';c.v=0}} 
-  C.update(1/30,me,[],{x:e.x,z:e.z},ev); ev.length=0; const on=C.cars.filter(c=>c.on);
-  if(i>60) for(let a=0;a<on.length;a++){const c=on[a];vs+=c.v;n++;if(c.v<.2)still++;const w=was.get(c);if(w&&w.on&&Math.hypot(w.x-c.x,w.z-c.z)>1.6&&Math.hypot(w.x-c.x,w.z-c.z)<100)jump++;for(let b=a+1;b<on.length;b++)if(Math.abs(c.y-on[b].y)<2&&touch(c,on[b])){over++;pairs.add(c.m.id+'-'+on[b].m.id+'-'+(i/300|0))}}
-  for(const c of C.cars){const w=was.get(c);if(w?.on&&!c.on&&Math.hypot(w.x-e.x,w.z-e.z)<90)pop++;was.set(c,{on:c.on,x:c.x,z:c.z})}}
- console.log(name,{overlapFrames:over,encounters:pairs.size,vanishNear:pop,jump,meanV:(vs/n).toFixed(1),stillShare:(still/n).toFixed(2)});
-}
+// Watches the traffic: contacts, spins, leaps, wrong side, red lights, waiting.
+import fs from 'fs'; import * as THREE from 'three'; import {createGeo} from '../site/js/geo.js'; import {createNet} from '../site/js/net.js'; import {createCars} from '../site/js/cars.js';
+const geo=createGeo(JSON.parse(fs.readFileSync('site/data/corridor.json'))),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)); const MIN=+process.argv[2]||6;
+for(const S of [20,1200,5700,7000,8400]){ const net=createNet(geo),C=createCars(geo,new THREE.Scene(),net,{count:46}),e=geo.path.at(S),me={mode:'bike',x:e.x,y:-99,z:e.z,v:0,heading:0},ev=[],was=new Map();let over=0,spin=0,jump=0,vanish=0,red=0,vs=0,n=0,still=0,maxstill=0,side=0,brake=0,ex=[];
+ for(let i=0;i<30*60*MIN;i++){C.update(1/30,me,[],{x:e.x,z:e.z},ev);for(const c of C.cars)if(c.on)(c.log??=[]).push(c.v.toFixed(0)+net.light(c.track)[0]+(c.track.stop-c.s-c.L/2).toFixed(0));ev.length=0;const on=C.cars.filter(c=>c.on);
+  for(let a=0;a<on.length;a++){const c=on[a],w=was.get(c);n++;vs+=c.v;if(c.v<.2)still++;maxstill=Math.max(maxstill,c.still||0);
+   if(w?.on){const d=Math.hypot(c.x-w.x,c.z-w.z),t=Math.abs(wrap(c.heading-w.h));if(d<60){if(d>c.v/30+.35){jump++;ex.push('J '+d.toFixed(2)+' '+c.track.kind+(c.track.way||'')+c.s.toFixed(1)+'/'+c.track.length.toFixed(1)+' last '+(c.last?.length||0).toFixed(1)+' '+c.kind)}if(t>.03+c.v/30*.4){spin++;ex.length<3&&ex.push(['spin',c.kind,t.toFixed(2),c.track.kind,c.track.way,c.s.toFixed(1),c.track.length.toFixed(1)].join(' '))}const mv=(c.x-w.x)*Math.sin(c.heading)+(c.z-w.z)*Math.cos(c.heading);if(mv<-.02)side++;if(w.v-c.v>.2)brake++;const q=c.L/2+.35;if(w.track===c.track&&c.track.signal&&w.s+q<c.track.stop&&c.s+q>=c.track.stop&&net.light(c.track)==='stop'){red++;ex.length<2&&ex.push('R d'+(c.track.stop-w.s-q).toFixed(2)+' v'+c.v.toFixed(1)+' len'+c.track.length.toFixed(0)+' '+(c.track.signal.cycle|0)+' log '+c.log.slice(-60).filter((_,i)=>i%8==0).join(' '))}}}
+   for(let b=a+1;b<on.length;b++)if(Math.abs(c.y-on[b].y)<2&&C.touch(c,c.x,c.z,c.heading,on[b],on[b].x,on[b].z,-.05)){over++;ex.length<6&&!ex.includes(c.id+'-'+on[b].id)&&ex.push(c.id+'-'+on[b].id)}}
+  if(i%150==0)for(const c of on)if(c.still>45){const h=c.track.signal;ex.length<14&&!ex.some(q=>q.startsWith('W'+c.id+' '))&&ex.push('W'+c.id+' '+c.kind+' '+c.track.kind+' '+(c.track.way||'')+' '+c.s.toFixed(0)+'/'+c.track.length.toFixed(0)+' '+(h?net.light(c.track)+h.groups.length:'nosig')+' who:'+(c.why||''))}
+  for(const c of C.cars){const w=was.get(c);if(w?.on&&!c.on&&Math.hypot(w.x-e.x,w.z-e.z)<100)vanish++;was.set(c,{on:c.on,x:c.x,z:c.z,h:c.heading,v:c.v,track:c.track,s:c.s})}}
+ console.log(S,JSON.stringify({over,spin,jump,backwards:side,vanish,red,brake,mean:+(vs/n).toFixed(1),still:+(still/n).toFixed(2),maxstill:maxstill|0,cars:n/(1800*MIN)|0}),ex.join(' ; '))}

@@ -15,8 +15,22 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
     const yell = new THREE.Sprite(shout); yell.scale.set(0.62, 0.39, 1); yell.position.y = 2.12; yell.visible = false; h.g.add(yell); scene.add(h.g);
     people.push({ h, yell, old, driver, x: 0, y: 0, z: 0, heading: 0, vx: 0, vz: 0, vy: 0, mode: driver ? 'off' : 'walk', t: 0, hp: 100, side: 0, s: 0, dir: rnd() < 0.5 ? 1 : -1, off: rnd() < 0.7 ? 1.6 : -1.6, v: 0.9 + rnd() * 0.7, phase: rnd() * 6, front: -1, swing: 0, brave: !old && rnd() < 0.65, first: true });
   }
-  // Beside the stream they use the path, in the streets the pavement.
-  const lane = (p) => (geo.pathDrop(p.s) > 0.05 ? p.off + Math.sign(p.off) * p.side * 0.45 : Math.sign(p.off) * 5.2);
+  // Beside the stream they use the path. In the streets they use the pavement: the first ground next to the way
+  // that is neither asphalt nor a house. Where a street crosses, there is no such ground: that is a crossing.
+  const STEP = 3, walkway = [1, -1].map((e) => {
+    const n = Math.ceil(P.length / STEP) + 1, off = [], road = [];
+    for (let i = 0; i < n; i++) {
+      const s = i * STEP; if (geo.pathDrop(Math.min(s, P.length)) > 0.05) { off.push(1.6); road.push(false); continue; }
+      let hit = null; for (let o = 2.4; o < 17; o += 0.4) { const a = P.at(s, o * e), q = { x: a.x, z: a.z }; if ([-0.7, 0, 0.7].every((d) => !geo.asphalt(a.x - a.tz * d, a.z + a.tx * d)) && !geo.pushOut(q, 0.55) && !geo.hitSolid({ x: a.x, z: a.z }, 0.35, geo.street(a.x, a.z))) { hit = o; break; } }
+      off.push(hit); road.push(hit === null);
+    }
+    let last = off.findIndex((o) => o !== null); for (let i = 0; i < n; i++) if (off[i] === null) { let k = i; while (k < n && off[k] === null) k++; const a = i ? off[i - 1] : off[k] ?? 5, b = off[k] ?? a; for (let m = i; m < k; m++) off[m] = a + ((b - a) * (m - i + 1)) / (k - i + 1); i = k; }
+    const soft = off.map((o, i) => (road[i] ? o : Math.max(o, off.slice(Math.max(0, i - 1), i + 2).reduce((x, y) => x + y, 0) / 3)));
+    return { off: soft, road };
+  });
+  const lane = (p, s = p.s) => { const w = walkway[p.off > 0 ? 0 : 1], u = geo.clamp(s / STEP, 0, w.off.length - 1.001), i = u | 0, o = w.off[i] + (w.off[i + 1] - w.off[i]) * (u - i); return Math.sign(p.off) * (o + (geo.pathDrop(geo.clamp(s, 0, P.length)) > 0.05 ? p.side * 0.45 : 0)); };
+  const onRoad = (p, s = p.s) => { const w = walkway[p.off > 0 ? 0 : 1]; return !!w.road[geo.clamp(Math.round(s / STEP), 0, w.road.length - 1)]; };
+
   const act = (p, mode) => { p.mode = mode; p.t = 0; p.swing = 0; };
 
   /** Knocks somebody over with the velocity vx, vz. */
@@ -29,7 +43,7 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
   const scare = (x, z, r, except) => { for (const p of people) if (p !== except && p.mode === 'walk' && !p.first && Math.hypot(p.x - x, p.z - z) < r) act(p, 'flee'); };
 
   return {
-    people, knock,
+    people, knock, lane, onRoad,
     ring(b) { let n = 0; for (const p of people) if (p.mode === 'walk' && Math.hypot(p.x - b.x, p.z - b.z) < 22) { p.side = 1; n++; } return n; },
     reset() { for (const p of people) { p.first = true; p.hp = 100; act(p, p.driver ? 'off' : 'walk'); } },
     /** The driver who was pulled out of a car. */
@@ -46,7 +60,7 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
       if (p.hp <= 0) { knock(p, fx * 2.6, fz * 2.6); return 'out'; }
       p.vx = fx * 2.2; p.vz = fz * 2.2; p.next = p.old || (!p.brave && Math.random() < 0.6) ? 'flee' : 'angry'; act(p, 'hurt'); return 'hit';
     },
-    update(dt, t, me, ps, events) {
+    update(dt, t, me, ps, events, clear = () => true) {
       for (const p of people) {
         if (p.mode === 'off') { p.h.g.visible = false; continue; }
         p.t += dt;
@@ -59,10 +73,12 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
         }
         let speed = 0;
         if (p.mode === 'walk') {
-          p.s += p.dir * p.v * dt; if (p.side > 0) p.side = Math.max(0, p.side - dt * 0.12);
+          // at the kerb: wait for the signal, or for a gap in the traffic
+          let wait = false; const kerb = p.s + p.dir * 1.6; if (!onRoad(p) && onRoad(p, kerb)) { let end = kerb; while (onRoad(p, end) && Math.abs(end - kerb) < 60) end += p.dir * STEP; wait = !clear(p, kerb, end, Math.abs(end - p.s) / 1.7); }
+          const pace = onRoad(p) ? Math.max(1.5, p.v) : p.v; p.waits = wait; if (!wait) p.s += p.dir * pace * dt; if (p.side > 0) p.side = Math.max(0, p.side - dt * 0.12);
           const a = P.at(p.s, lane(p)), ex = a.x - p.x, ez = a.z - p.z, l = Math.hypot(ex, ez), go = Math.min(l, (p.v + Math.min(2.4, l * 1.2)) * dt);
           if (l > 0.001) { p.x += (ex / l) * go; p.z += (ez / l) * go; }
-          p.heading += wrap((l > 1.5 ? Math.atan2(ex, ez) : Math.atan2(a.tx * p.dir, a.tz * p.dir)) - p.heading) * Math.min(1, wasFirst ? 1 : dt * 6); speed = l > 1.5 ? 2.2 : p.v;
+          p.heading += wrap((l > 1.5 ? Math.atan2(ex, ez) : Math.atan2(a.tx * p.dir, a.tz * p.dir)) - p.heading) * Math.min(1, wasFirst ? 1 : dt * 6); speed = l > 1.5 ? 2.2 : wait ? 0 : pace;
           p.h.g.visible = p.s > 8 && p.s < P.length - 12;
         } else if (p.mode === 'down') {
           p.x += p.vx * dt; p.z += p.vz * dt; const k = Math.exp(-dt * (p.vy === 0 ? 5 : 0.6)); p.vx *= k; p.vz *= k;
@@ -88,8 +104,9 @@ export function createCrowd(geo, scene, { count = 26 } = {}) {
         const h = p.h; h.g.position.set(p.x, p.y, p.z); h.g.rotation.y = p.heading; if (p.mode !== 'walk') h.g.visible = true;
         p.yell.visible = p.mode === 'angry' && p.t < 2.2;
         if (d > 170 && wasFirst === false) continue;
-        if (p.mode === 'down') p.vy ? h.pose('fly', dt, p.front, t) : h.pose('down', dt, p.front);
-        else if (p.mode === 'rise') h.pose('rise', dt, p.front, Math.min(1, p.t / 1.1));
+        const under = (x, z) => { const y = geo.surface(x, z, p.y + 0.2); return Math.abs(y - p.y) < 0.9 ? y : p.y; };
+        if (p.mode === 'down') { p.vy ? h.pose('fly', dt, p.front, t) : h.pose('down', dt, p.front); h.settle(under, !p.vy); }
+        else if (p.mode === 'rise') { h.pose('rise', dt, p.front, Math.min(1, p.t / 1.1)); h.settle(under, false); }
         else if (p.mode === 'hurt') h.pose('hurt', dt); else if (p.swing > 0) h.pose('punch', dt, !!p.left, p.swing);
         else if (speed) h.pose('walk', dt, p.phase, speed > 3 ? 1.35 : 0.8); else h.pose(p.mode === 'angry' ? 'guard' : 'idle', dt, t + p.phase);
       }

@@ -37,14 +37,22 @@ export function createHuman({ coat = '#2c5b8a', trousers = '#2f3a4a', hair = '#1
     grab: () => set(0, 0, 0.35, 0, 0, -1.35, 0.1, -0.35, -1.35, -0.1, -0.35, -0.3, 0.3, 0.25, 0.2),
     sit: () => set(0, -0.35, -0.1, 0, 0, -1.2, 0.05, -0.4, -1.2, -0.05, -0.4, -1.5, 1.2, -1.5, 1.2),
   };
+  // Points of the body with their thickness: whatever is lowest rests on the ground
+  const feel = [[neck, 0, 0, 0, 0.13], [body, 0, 0.36, 0, 0.17], [body, 0, 0.02, 0, 0.14], ...[0, 1].flatMap((i) => [[arms[i][1], 0, 0, 0, 0.05], [arms[i][1], 0, -0.28, 0, 0.055], [legs[i][1], 0, 0, 0, 0.06], [legs[i][1], 0, -0.44, -0.07, 0.05], [legs[i][1], 0, -0.44, 0.15, 0.05]])], v = new THREE.Vector3();
+  let rest = 0;
+  /** Lifts the body so that it lies on the ground. ground(x, z) gives the height there. */
+  const settle = (ground, lie) => {
+    tilt.position.y -= rest; g.updateMatrixWorld(true); let low = 1e9; for (const [o, x, y, z, r] of feel) { v.set(x, y, z).applyMatrix4(o.matrixWorld); low = Math.min(low, v.y - r * tall - ground(v.x, v.z)); }
+    rest = lie ? -low / tall : Math.max(0, -low / tall); tilt.position.y += rest;
+  };
   return {
-    g,
+    g, settle,
     pose(name, dt, a, b) {
       poses[name](a, b);
       const k = name === 'punch' || name === 'rise' ? Math.min(1, dt * 30) : Math.min(1, dt * 13);
       for (let i = 0; i < 15; i++) now[i] = mix(now[i], want[i], k);
       const [ti, up, le, tw, lo, a1, a2, a3, b1, b2, b3, l1, l2, r1, r2] = now;
-      tilt.rotation.x = ti; tilt.position.y = up; body.rotation.set(le, tw, 0, 'YXZ'); neck.rotation.set(-le * 0.7, lo, 0);
+      tilt.rotation.x = ti; tilt.position.y = up; rest = 0; body.rotation.set(le, tw, 0, 'YXZ'); neck.rotation.set(-le * 0.7, lo, 0);
       arms[0][0].rotation.set(a1, 0, a2); arms[0][1].rotation.x = a3; arms[1][0].rotation.set(b1, 0, b2); arms[1][1].rotation.x = b3;
       legs[0][0].rotation.x = l1; legs[0][1].rotation.x = l2; legs[1][0].rotation.x = r1; legs[1][1].rotation.x = r2;
     },

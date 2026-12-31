@@ -30,9 +30,12 @@ export function createFoot(geo) {
     const was = { x: f.x, z: f.z }; f.t += dt; f.x += f.vx * dt; f.z += f.vz * dt; const k = Math.exp(-dt * (f.vy ? 0.4 : 4.5)); f.vx *= k; f.vz *= k; settle(dt, was);
     if (!f.vy) f.rest += dt; return f.rest > 2.3;
   };
+  // the ground under any part of the body, but not a wall beside it
+  const floorAt = (x, z) => { const y = geo.surface(x, z, f.y + 0.2); return Math.abs(y - f.y) < 0.9 ? y : f.y; };
+  f.floorAt = floorAt;
   f.draw = (h, dt, t) => {
     h.g.position.set(f.x, f.y, f.z); h.g.rotation.y = f.heading;
-    if (f.mode === 'fall') { if (f.vy) h.pose('fly', dt, f.front, t); else if (f.rest < 1.3) h.pose('down', dt, f.front); else h.pose('rise', dt, f.front, Math.min(1, (f.rest - 1.3) / 1)); }
+    if (f.mode === 'fall') { if (f.vy) h.pose('fly', dt, f.front, t); else if (f.rest < 1.3) h.pose('down', dt, f.front); else h.pose('rise', dt, f.front, Math.min(1, (f.rest - 1.3) / 1)); h.settle((x, z) => floorAt(x, z), !f.vy && f.rest < 1.3); }
     else if (f.stagger) h.pose('hurt', dt); else if (f.swing) h.pose('punch', dt, f.left, f.swing);
     else if (f.vy) h.pose('fly', dt, 0.05, 0); else if (f.v > 0.3) h.pose('walk', dt, f.phase, Math.min(1.4, 0.55 + f.v * 0.17)); else h.pose(f.ready > 0 ? 'guard' : 'idle', dt, t);
   };

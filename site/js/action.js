@@ -100,7 +100,7 @@ export function createAction({ geo, bike, life, audio, rider, scene, on }) {
   a.draw = (dt, t, hide) => {
     const show = a.me !== bike && !a.driving; man.g.visible = show && !hide; if (!show) return;
     if (jack) { man.g.position.set(foot.x, foot.y, foot.z); man.g.rotation.y = foot.heading; man.pose(jack.t > (jack.driver ? 1.45 : 0.8) ? 'sit' : jack.t > 0.35 ? 'grab' : 'walk', dt, t * 9, 0.9); } else foot.draw(man, dt, t);
-    if (foot.mode === 'fall' && a.hp <= 0 && !foot.vy) man.pose('down', 1, foot.front);
+    if (foot.mode === 'fall' && a.hp <= 0 && !foot.vy) { man.pose('down', 1, foot.front); man.settle(foot.floorAt, true); }
   };
   return a;
 }
