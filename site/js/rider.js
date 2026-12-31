@@ -52,7 +52,7 @@ export function createRider() {
   // backpack
   torso.push([new THREE.BoxGeometry(0.27, 0.36, 0.13, 2, 2, 2), '#2f5d50', at(0, 0.3, -0.17, 0.06)], [new THREE.CapsuleGeometry(0.066, 0.14, 4, 10), '#2f5d50', at(0, 0.475, -0.17, 0, 0, Math.PI / 2)], [new THREE.BoxGeometry(0.2, 0.15, 0.05), '#3d7565', at(0, 0.22, -0.25, 0.06)], [new THREE.BoxGeometry(0.21, 0.015, 0.055), '#f4efe0', at(0, 0.3, -0.252, 0.06)]);
   for (const x of [-0.1, 0.1]) torso.push([new THREE.TorusGeometry(0.15, 0.017, 5, 14, 3.2), '#2f5d50', at(x, 0.32, -0.04, 0, Math.PI / 2, -1.6, 1, 1.05, 1)]);
-  mesh(join(torso), cloth, upper);
+  const torsoG = join(torso); mesh(torsoG, cloth, upper);
   const head = new THREE.Group(); head.position.set(0, 0.66, 0.02); upper.add(head);
   const face = [[new THREE.SphereGeometry(0.118, 22, 16), SKIN, at(0, 0, 0, 0, 0, 0, 0.94, 1.08, 1)], [new THREE.SphereGeometry(0.018, 8, 6), '#e0a783', at(0, -0.015, 0.119)], [new THREE.SphereGeometry(0.127, 20, 12, 0, 6.3, 0, 1.75), HAIR, at(0, 0.012, -0.014, -0.35)], [new THREE.SphereGeometry(0.05, 10, 8), HAIR, at(0, -0.055, -0.085, 0, 0, 0, 1.6, 1.1, 0.8)]];
   for (const e of [-1, 1]) face.push([new THREE.SphereGeometry(0.013, 8, 6), '#1b1512', at(e * 0.042, 0.012, 0.106, 0, 0, 0, 1, 1.35, 0.6)], [new THREE.BoxGeometry(0.036, 0.007, 0.01), HAIR, at(e * 0.043, 0.042, 0.108, 0, e * 0.3, -e * 0.08)], [new THREE.SphereGeometry(0.026, 8, 6), SKIN, at(e * 0.112, -0.005, -0.005, 0, 0, 0, 0.5, 1.1, 0.9)], [new THREE.SphereGeometry(0.02, 8, 6), '#eea58b', at(e * 0.062, -0.034, 0.094, 0, 0, 0, 1, 0.6, 0.35)]);
@@ -60,7 +60,7 @@ export function createRider() {
   // helmet
   face.push([new THREE.SphereGeometry(0.147, 22, 12, 0, 6.3, 0, 1.42), '#f7f6f1', at(0, 0.03, -0.008, -0.12, 0, 0, 0.95, 0.98, 1.14)]);
   for (const x of [-0.052, 0, 0.052]) face.push([new THREE.TorusGeometry(0.15, 0.009, 5, 18, 2.2), TEAL, at(x, 0.026, -0.008, 0, Math.PI / 2, 0.47, 1.13, 0.98 - Math.abs(x) * 1.2, 1)]);
-  mesh(join(face), cloth, head);
+  const headG = join(face); mesh(headG, cloth, head);
   const limb = (r1, r2, len, color, knob) => mesh(join([[new THREE.CylinderGeometry(r1, r2, len, 10), color, at(0, len / 2, 0, Math.PI)], [new THREE.SphereGeometry(r1, 10, 8), color], ...(knob ? [[new THREE.SphereGeometry(knob, 10, 8), color, at(0, len, 0)]] : [])]), cloth, boy);
   const L1 = 0.41, L2 = 0.41, A1 = 0.27, A2 = 0.26;
   const legs = [1, -1].map((e) => ({ e, hip: V(e * 0.085, 0.9, -0.22), a: limb(0.078, 0.056, L1, JEANS, 0.056), b: limb(0.056, 0.04, L2, JEANS), foot: mesh(join([[new THREE.CapsuleGeometry(0.042, 0.13, 5, 10), SHOE, at(0, 0.035, 0.045, Math.PI / 2, 0, 0, 0.95, 1, 0.85)], [new THREE.BoxGeometry(0.082, 0.022, 0.22), '#c9562f', at(0, -0.002, 0.045)]]), cloth, boy) }));
@@ -70,14 +70,15 @@ export function createRider() {
   const aim = (o, from, to) => { o.position.copy(from); o.quaternion.copy(q.setFromUnitVectors(UP, d.copy(to).sub(from).normalize())); };
   const bend = (from, to, l1, l2, toward) => { d.copy(to).sub(from); const l = Math.min(d.length(), l1 + l2 - 0.002); d.normalize(); const c = (l1 * l1 + l * l - l2 * l2) / (2 * l), h = Math.sqrt(Math.max(0, l1 * l1 - c * c)); pole.copy(toward).addScaledVector(d, -toward.dot(d)).normalize(); return mid.copy(from).addScaledVector(d, c).addScaledVector(pole, h).clone(); };
 
+  let fall = 0;
   const grip = V(0, 0, 0), ankle = V(0, 0, 0), sh = V(0, 0, 0);
   return {
-    root, cups, head,
-    update(b, dt, t, { lights = 0, first = false, wave = 0 } = {}) {
+    root, cups, head, look: { torso: torsoG, head: headG, coat: COAT, trousers: JEANS, skin: SKIN, shoe: SHOE },
+    update(b, dt, t, { lights = 0, first = false, wave = 0, mounted = true } = {}) {
       root.position.set(b.x, b.y, b.z); root.rotation.set(0, b.heading, 0);
-      lean.rotation.set(-b.pitch, 0, b.lean * 0.95);
+      const rest = b.down ? 1.42 : mounted ? 0 : 0.13; fall += (rest - fall) * Math.min(1, dt * 7); lean.rotation.set(-b.pitch, 0, b.lean * 0.95 * (mounted ? 1 : 0) + fall); lean.position.y = b.down ? 0.06 : 0;
       back.rotation.x = front.rotation.x = b.wheel; steer.rotation.y = -b.steer * 0.55 / (1 + Math.abs(b.v) * 0.22);
-      cranks.rotation.x = b.crank;
+      cranks.rotation.x = b.crank; lampMat.emissiveIntensity = lights * 5; beam.intensity = b.down ? 0 : lights * 90;
       const idle = Math.abs(b.v) < 0.25, stand = b.energy < 1 && b.v > 8.4 ? 1 : 0;
       upper.position.set(0, 0.95 + stand * 0.09 + Math.sin(t * 2.2) * 0.003, -0.215 + stand * 0.12);
       upper.rotation.x = 0.27 + stand * 0.24 + Math.min(0.1, b.v * 0.008); upper.rotation.z = Math.sin(b.crank) * 0.02 * (1 + stand * 3); upper.updateMatrix();
@@ -100,8 +101,7 @@ export function createRider() {
         const elbow = bend(sh, grip, A1, A2, V(g.e * 0.75, -0.75, -0.25));
         aim(g.a, sh, elbow); aim(g.b, elbow, grip); g.hand.position.copy(grip);
       });
-      boy.visible = true; head.visible = !first; upper.visible = !first;
-      lampMat.emissiveIntensity = lights * 5; beam.intensity = lights * 90;
+      boy.visible = mounted; if (!mounted) return; head.visible = !first; upper.visible = !first;
     },
   };
 }

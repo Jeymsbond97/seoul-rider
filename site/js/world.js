@@ -251,6 +251,9 @@ export function createWorld(geo, scene, { low = false } = {}) {
     scatter(crown(tones, seed, 1), flatMat, list, { size: 110, reach: 130 });
     scatter(crown(tones, seed, 0), flatMat, list, { size: 110, from: 130, reach: 900, cast: false });
   }
+  for (const [x, y, z, , k = 1] of [...cherry, ...green]) geo.addSolid(x, z, 0.17 * k, y, 3 * k, 'tree');
+  for (const [x, y, z] of lamps) geo.addSolid(x, z, 0.08, y, 4, 'post');
+  for (const [x, y, z] of benches) geo.addSolid(x, z, 0.5, y, 0.8, 'bench');
   const blade = new Buf(), r3 = random(8);
   for (let i = 0; i < 9; i++) { const a = r3() * 6.3, x = (r3() - 0.5) * 0.9, z = (r3() - 0.5) * 0.9, h = 0.6 + r3() * 0.7, w = 0.045, c = [Math.cos(a) * w, Math.sin(a) * w], b = [(r3() - 0.5) * 0.5, (r3() - 0.5) * 0.5], g = 0.8 + r3() * 0.4; blade.quad([x - c[0], 0, z - c[1]], [x + c[0], 0, z + c[1]], [x + b[0] + c[0] * 0.2, h, z + b[1] + c[1] * 0.2], [x + b[0] - c[0] * 0.2, h, z + b[1] - c[1] * 0.2], [0.42 * g, 0.55 * g, 0.2 * g]); }
   scatter(blade.done(), mat({ side: THREE.DoubleSide }), reeds, { cast: false, size: 110, reach: 190 });
@@ -274,7 +277,7 @@ export function createWorld(geo, scene, { low = false } = {}) {
   extrude(V.from, V.to, 10, [[-5, 1.1], [-4.8, 1.1], [-4.8, 0], [4.8, 0], [4.8, 1.1], [5, 1.1], [5, -0.4], [2.6, -1.5], [-2.6, -1.5], [-5, -0.4]], concrete);
   for (const o of [-2.2, 2.2]) extrude(V.from, V.to, 10, [[o - 1.5, 0.12], [o + 1.5, 0.12], [o + 1.5, 0], [o - 1.5, 0]], roadMats.rail, [1, 1, 1], false);
   const piers = new Map();
-  for (let s = V.from + 10; s < V.to; s += 30) { const p = D.at(s, V.off - 6), q = D.at(s, V.off), y = geo.terrain(p.x, p.z) - 1, b = cell(piers, p.x, p.z), a = Math.atan2(q.tz, q.tx); b.box(p.x, y, p.z, 1.7, deckY(s) - 2.6 - y, 1.7, a, [0.95, 0.94, 0.9]); b.box((p.x + q.x) / 2, deckY(s) - 3, (p.z + q.z) / 2, 2, 1.7, 9.5, a, [0.95, 0.94, 0.9], true); }
+  for (let s = V.from + 10; s < V.to; s += 30) { const p = D.at(s, V.off - 6), q = D.at(s, V.off), y = geo.terrain(p.x, p.z) - 1, b = cell(piers, p.x, p.z), a = Math.atan2(q.tz, q.tx); geo.addSolid(p.x, p.z, 0.95, y, 9, 'pillar'); b.box(p.x, y, p.z, 1.7, deckY(s) - 2.6 - y, 1.7, a, [0.95, 0.94, 0.9]); b.box((p.x + q.x) / 2, deckY(s) - 3, (p.z + q.z) / 2, 2, 1.7, 9.5, a, [0.95, 0.94, 0.9], true); }
   for (const b of piers.values()) add(b.done(), concrete, { cast: true });
   const white = mat({ color: '#e9ebe8', roughness: 0.5, side: THREE.DoubleSide });
   const NAMES = { sindaebang: ['신대방', 'Sindaebang'], guro: ['구로디지털단지', 'Guro Digital Complex'], daerim: ['대림', 'Daerim'] };

@@ -5,11 +5,11 @@ export const TUNE = {
 };
 
 export function createBike(geo) {
-  const b = { x: 0, z: 0, y: 0, heading: 0, v: 0, steer: 0, lean: 0, pitch: 0, vy: 0, air: false, crank: 0, wheel: 0, energy: 1, jolt: 0, hit: 0, bumps: 0, brake: 0, wade: false, dist: 0 };
+  const b = { mode: 'bike', down: false, x: 0, z: 0, y: 0, heading: 0, v: 0, steer: 0, lean: 0, pitch: 0, vy: 0, air: false, crank: 0, wheel: 0, energy: 1, jolt: 0, hit: 0, bumps: 0, brake: 0, wade: false, dist: 0 };
 
   b.place = (s) => {
     const a = geo.path.at(s);
-    Object.assign(b, { x: a.x, z: a.z, y: geo.pathY(s), heading: Math.atan2(a.tx, a.tz), v: 0, steer: 0, lean: 0, vy: 0, air: false, hit: 0, jolt: 0 });
+    Object.assign(b, { x: a.x, z: a.z, y: geo.pathY(s), heading: Math.atan2(a.tx, a.tz), v: 0, steer: 0, lean: 0, vy: 0, air: false, hit: 0, jolt: 0, down: false });
   };
 
   /** input: { go 0..1, brake 0..1, turn -1 left .. 1 right, sprint, hop } */
@@ -57,6 +57,12 @@ export function createBike(geo) {
       const along = (p.x - b.x) * Math.sin(b.heading) + (p.z - b.z) * Math.cos(b.heading), keep = Math.max(0, along / (Math.abs(b.v) * dt + 1e-6));
       if (b.v > 3 && keep < 0.5) b.hit = b.v;
       b.v *= Math.max(0.2, Math.min(1, keep + 0.02));
+    }
+    const solid = geo.hitSolid(p, 0.33, b.y);
+    if (solid) { // a tree does not move: the harder and straighter the hit, the worse
+      const front = Math.max(0, -(Math.sin(b.heading) * solid.nx + Math.cos(b.heading) * solid.nz) * Math.sign(b.v || 1));
+      if (front * Math.abs(b.v) > 1.2) b.hit = Math.max(b.hit, front * Math.abs(b.v));
+      b.v *= 1 - front;
     }
     b.dist += Math.hypot(p.x - b.x, p.z - b.z);
     b.x = p.x; b.z = p.z;

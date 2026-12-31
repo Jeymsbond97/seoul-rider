@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Seoul Ride</title>
-<meta name="claude:search" content="A 3D cycling game in the browser. A boy rides a teal bicycle 8.7 km through Seoul, from Sillim Station along the Dorimcheon and Anyangcheon streams to an office near Yangpyeong Station. Free ride, a commute against the clock, carrying iced coffee, and arriving dry in the rain. Subway-sign look in green and white; Uzbek, English and Korean.">
+<meta name="claude:search" content="A 3D cycling game in the browser. A boy rides a teal bicycle 8.7 km through Seoul, from Sillim Station along the Dorimcheon and Anyangcheon streams to an office near Yangpyeong Station. He can crash into trees, fall, get off, walk, box with passers-by, and take and drive cars. Free ride, a commute against the clock, carrying iced coffee, and arriving dry in the rain. Subway-sign look in green and white; Uzbek, English and Korean.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
 <style>
@@ -85,7 +85,10 @@ body:not([data-state=ride]):not([data-state=pause]) #hud{display:none}
 #speed{position:absolute;left:18px;bottom:18px;background:var(--board);border-left:10px solid var(--line);border-radius:4px;padding:10px 18px 12px 14px;box-shadow:0 3px 14px rgba(20,40,30,.22);min-width:210px}
 #speed strong{font:400 54px/1 "Black Han Sans",sans-serif;font-variant-numeric:tabular-nums}
 #speed div{display:flex;gap:16px;font-size:15px;font-weight:500}
-.meter{height:6px;background:#dce3de;border-radius:3px;margin-top:7px;overflow:hidden}.meter u{display:block;height:100%;background:#f0a91e}
+.meter{height:6px;background:#dce3de;border-radius:3px;margin-top:7px;overflow:hidden}.meter u{display:block;height:100%;background:#f0a91e}#hp{background:var(--red)!important}
+#hint{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);background:var(--board);font-weight:700;padding:9px 16px;border-radius:4px;box-shadow:0 3px 14px rgba(20,40,30,.22);white-space:nowrap}
+#find.on~#hint{bottom:130px}
+#ouch{position:absolute;inset:0;opacity:0;background:radial-gradient(circle,transparent 45%,rgba(190,25,15,.75))}
 #meter .meter u{background:#2f86b5}#meter{margin-top:8px;font-size:14px;font-weight:700}
 #clock{position:absolute;right:18px;top:112px;font:400 34px/1 "Black Han Sans",sans-serif;background:var(--ink);color:#ffd23f;padding:9px 14px 7px;border-radius:4px;font-variant-numeric:tabular-nums}
 #clock.late{color:#ff8a7c}
@@ -102,16 +105,19 @@ body:not([data-state=ride]):not([data-state=pause]) #hud{display:none}
 @media(max-height:520px){#stick{bottom:18px;left:240px}#tb{right:200px;bottom:18px;display:flex}}
 </style>
 <section id="hud" aria-live="off">
+  <div id="ouch"></div>
   <div id="route"><div id="track"><div id="done"></div><ul id="stops"></ul><div id="you"></div></div></div>
   <div id="clock" hidden></div>
   <div id="say" role="status"></div>
   <div id="speed"><strong id="kmh">0</strong> <span data-w="kmh">km/soat</span>
     <div><span><b id="left">8.7</b> <span data-w="km">km</span> <span data-w="left">qoldi</span></span><span><b id="coins">0</b> <span data-w="coins">Tanga</span></span></div>
     <div class="meter"><u id="energy" style="width:100%"></u></div>
+    <div class="meter" role="img" aria-label="Health"><u id="hp" style="width:100%"></u></div>
     <div id="meter" hidden style="display:block"><span id="meterL"></span><span class="meter" style="display:block"><u id="meterV" style="width:100%"></u></span></div></div>
   <canvas id="mini" width="336" height="336"></canvas>
   <div id="find"><b id="fa"></b><span id="fb"></span></div>
-  <div id="pad"><div id="stick"><div id="knob"></div></div><div id="tb"><button id="tbell" aria-label="Bell">B</button><button id="tauto" aria-label="Autopilot">F</button><button id="tpause" aria-label="Pause">II</button></div></div>
+  <div id="hint" hidden><kbd>E</kbd><span id="tip"></span></div>
+  <div id="pad"><div id="stick"><div id="knob"></div></div><div id="tb"><button id="tuse" aria-label="Get on or off">E</button><button id="thit" aria-label="Punch">J</button><button id="tbell" aria-label="Bell">B</button><button id="tauto" aria-label="Autopilot">F</button><button id="tpause" aria-label="Pause">II</button></div></div>
 </section>
 
 <style>

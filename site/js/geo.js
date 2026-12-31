@@ -187,5 +187,19 @@ export function createGeo(data) {
     }
     return hit;
   };
-  return { data, street, depth, terrain, surface, covered, onDeck, crossed, pushOut, path, pathY, pathDrop, dorim, anyang, roads, houses, viaduct, clamp, ramp };
+  // Trees, lamps, pillars and other upright things
+  const solids = new Map();
+  const addSolid = (x, z, r, y, height, kind) => { const e = { x, z, r, y0: y - 0.5, y1: y + height, kind }; for (let i = Math.floor((x - r - 1) / 8); i <= (x + r + 1) / 8; i++) for (let j = Math.floor((z - r - 1) / 8); j <= (z + r + 1) / 8; j++) { const k = i * 100000 + j; if (!solids.has(k)) solids.set(k, []); solids.get(k).push(e); } };
+  /** Pushes a point with radius r out of upright things. Returns what it touched and the direction away from it. */
+  const hitSolid = (p, r, y) => {
+    let hit = null;
+    for (const e of solids.get(Math.floor(p.x / 8) * 100000 + Math.floor(p.z / 8)) ?? []) {
+      if (y < e.y0 || y > e.y1) continue;
+      const dx = p.x - e.x, dz = p.z - e.z, d = Math.hypot(dx, dz) || 0.001;
+      if (d >= r + e.r) continue;
+      p.x = e.x + (dx / d) * (r + e.r); p.z = e.z + (dz / d) * (r + e.r); hit = { kind: e.kind, nx: dx / d, nz: dz / d };
+    }
+    return hit;
+  };
+  return { data, addSolid, hitSolid, street, depth, terrain, surface, covered, onDeck, crossed, pushOut, path, pathY, pathDrop, dorim, anyang, roads, houses, viaduct, clamp, ramp };
 }
